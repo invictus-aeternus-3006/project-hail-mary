@@ -311,6 +311,14 @@ async function bootstrap(): Promise<void> {
     });
   }
 
+  /** The bright star he is born from: it appears, holds, then splits (CSS animation). */
+  function playFlare(): void {
+    const flare = $('homeFlare');
+    flare?.classList.remove('go');
+    void flare?.offsetWidth;
+    flare?.classList.add('go');
+  }
+
   function enterSpacecraft(): void {
     $('intro')?.classList.add('intro-hidden');
     gargantuaCtrl?.destroy();
@@ -330,12 +338,7 @@ async function bootstrap(): Promise<void> {
         atlasSay(note);
       }, 3200);
     }
-    if (!reduced) {
-      const flare = $('homeFlare');
-      flare?.classList.remove('go');
-      void flare?.offsetWidth;
-      flare?.classList.add('go');
-    }
+    if (!reduced) playFlare();
 
     if (!state.profile) {
       showOnboard();
@@ -460,6 +463,10 @@ async function bootstrap(): Promise<void> {
     });
     const nameEl = $('homeName');
     if (nameEl) nameEl.textContent = COMPANION_NAME;
+    // clicking him: he condenses into the star, which splits and re-forms him
+    atlas.onClick(() => {
+      if (!reduced) playFlare();
+    });
     atlas.onWakeChange((awake) => {
       const st = $('homeState');
       if (st && atlas?.getState() === 'idle') st.textContent = awake ? 'AWAKE' : 'ASLEEP';

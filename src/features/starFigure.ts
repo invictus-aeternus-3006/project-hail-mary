@@ -170,6 +170,7 @@ uniform float uTilt;      // -1 soft/drooping .. 1 keen (outer corners up)
 uniform vec2  uGaze;      // where the glowing iris sits inside each eye
 uniform float uPupil;     // iris size
 uniform float uScatter;
+uniform float uGather;    // 0..1: he pulls together into one bright star (before re-forming)
 uniform float uSpeak;
 uniform float uMode;      // 0 none, 1 today, 2 plan, 3 files, 4 music, 5 progress, 6 systems
 uniform float uModeAmt;   // 0..1 blend into the topic animation
@@ -321,6 +322,8 @@ void main(){
   vec3 curl = vec3(-fly.y, fly.x, 0.0) * sin(e * 3.1416) * (0.5 + aRand.z * 0.6);
   vec3 burstPos = (bk <= 0.0) ? mix(uOrigin, far, o) : mix(far, p, e) + curl;
   p = mix(burstPos, p, step(0.999, uBurst));
+  float gth = uGather * uGather * (3.0 - 2.0 * uGather);
+  p = mix(p, uOrigin, gth);
 
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
@@ -352,6 +355,7 @@ void main(){
   a *= (1.0 - drifter * cyc);
   a *= mix(1.0, 0.55, uScatter);
   a *= step(0.0001, t);                        // not yet launched → invisible
+  a *= 1.0 - smoothstep(0.8, 1.0, uGather);    // the star takes over as he condenses
   a *= 1.0 + inFlight * 0.5;                   // travelling dust glows a little
   if (aPart < 2.5) a *= max(0.0, 1.0 + glow);
   vAlpha = a;
@@ -462,6 +466,7 @@ export function createStarFigure(
     uGaze: { value: new THREE.Vector2(0, 0) },
     uPupil: { value: 1 },
     uScatter: { value: 0 },
+    uGather: { value: 0 },
     uSpeak: { value: 0 },
     uMode: { value: 0 },
     uModeAmt: { value: 0 },
@@ -544,6 +549,9 @@ export function createStarFigure(
   let eyeVel = 0;
   let speak = 0;
   let scatterT = -1;
+  let gatherStart = -1;
+  const GATHER_MS = 650;
+  const REBIRTH_MS = 860; // matches the entrance: the star splits here
   let burstStart = reduced ? -1 : Number.POSITIVE_INFINITY;
   let blinkUntil = 0;
   let wantMode = 0;
@@ -570,7 +578,12 @@ export function createStarFigure(
     const dx = e.clientX - figScreen.x;
     const dy = (e.clientY - figScreen.y) * 0.8;
     if (Math.hypot(dx, dy) < figScreen.r * 0.9) {
-      scatter();
+      if (reduced) {
+        scatter();
+      } else {
+        if (gatherStart >= 0 || uniforms.uBurst.value < 1) return; // already re-forming
+        gatherStart = performance.now(); // condense, then the entrance plays again
+      }
       clickCbs.forEach((cb) => cb());
     }
   }
@@ -722,6 +735,16 @@ export function createStarFigure(
     uniforms.uSpeak.value = speak;
 
     // scatter envelope
+    if (gatherStart >= 0) {
+      const g = (now - gatherStart) / GATHER_MS;
+      uniforms.uGather.value = Math.min(1, g);
+      if (now - gatherStart >= REBIRTH_MS) {
+        gatherStart = -1;
+        uniforms.uGather.value = 0;
+        uniforms.uBurst.value = 0;
+        burstStart = now;
+      }
+    }
     if (scatterT >= 0) {
       scatterT += dt;
       const T = 1.5;
