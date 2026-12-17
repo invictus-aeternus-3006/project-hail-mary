@@ -10,6 +10,14 @@ export async function registerServiceWorker(): Promise<SwStatus> {
     return { supported: false, registered: false };
   }
 
+  // In development the cache-first worker would keep serving stale modules: remove it.
+  if (import.meta.env.DEV) {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map((r) => r.unregister()));
+    if (regs.length) for (const k of await caches.keys()) await caches.delete(k);
+    return { supported: true, registered: false, error: 'disabled in development' };
+  }
+
   try {
     const registration = await navigator.serviceWorker.register('./sw.js', {
       scope: './',

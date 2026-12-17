@@ -26,6 +26,8 @@ export interface FigureController {
   pulse: (strength: number) => void;
   /** Keep him awake while true (e.g. pointer over the command bar). */
   holdAwake: (on: boolean) => void;
+  /** Turn his head toward an element (a bar button) with a given strength; null releases. */
+  attend: (el: HTMLElement | null, strength?: number) => void;
   /** Play the animation that belongs to an app topic (null = none). */
   setTopic: (t: FigureTopic | null) => void;
   /** 0..1 completion, shown by the Progress animation. */
@@ -98,9 +100,10 @@ function figureSdf(x: number, y: number, z: number, detail = true): number {
 
   const neck = sdCapsule(x, y, z, 0, 0.3, -0.035, 0, 0.84, -0.02, 0.132);
   const shoulders = sdCapsule(x, y, z, -0.7, 0.11, -0.03, 0.7, 0.11, -0.03, 0.25);
-  const chest = sdRoundBox(x, y, z, 0, -0.62, -0.02, 0.72, 0.66, 0.19, 0.18);
+  // torso as wide as the shoulders, so the sides drop straight down (no inward taper)
+  const chest = sdRoundBox(x, y, z, 0, -0.66, -0.02, 0.75, 0.72, 0.19, 0.2);
   const pecs = sdEllipsoid(x, y, z, 0, -0.08, 0.06, 0.62, 0.34, 0.25);
-  const body = smin(smin(shoulders, chest, 0.24), pecs, 0.2);
+  const body = smin(smin(shoulders, chest, 0.08), pecs, 0.2);
   return smin(smin(head, neck, 0.09), body, 0.3);
 }
 
@@ -348,8 +351,14 @@ void main(){
 /* ------------------------------ controller ------------------------------ */
 export function createStarFigure(
   host: HTMLElement,
-  opts: { reducedMotion: boolean; origin: [number, number] }
+  opts: {
+    reducedMotion: boolean;
+    origin: [number, number];
+    /** The part of the screen that is his; the pointer is only followed inside it. */
+    area?: () => { left: number; right: number; top: number; bottom: number };
+  }
 ): FigureController {
+  const areaOf = () => opts.area?.() ?? { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -359,6 +368,7 @@ export function createStarFigure(
       burst: () => {},
       setState: () => {},
       getState: () => 'idle',
+      attend: () => {},
       pulse: () => {},
       holdAwake: () => {},
       setTopic: () => {},
@@ -444,7 +454,7 @@ export function createStarFigure(
   scene.add(points);
 
   // ---- layout ----
-  const LOOK_Y = 0.79;
+  const LOOK_Y = 0.86;
   let figScreen = { x: 0, y: 0, r: 200 };
   function resize(): void {
     const w = Math.max(1, host.clientWidth);
@@ -453,7 +463,7 @@ export function createStarFigure(
     camera.aspect = w / h;
     // crown near the top, cropped at the chest (y ≈ -0.3 at the bottom edge), shoulders in view
     const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const distH = 2.2 / (2 * tanH);
+    const distH = 2.5 / (2 * tanH); // headroom above him for what he says
     const distW = 2.35 / (2 * tanH * camera.aspect);
     const dist = Math.max(distH, distW);
     camera.position.set(0, LOOK_Y + 0.04, dist);
@@ -467,7 +477,11 @@ export function createStarFigure(
     const t = (-9 - camera.position.z) / dir.z;
     uniforms.uOrigin.value.copy(camera.position).addScaledVector(dir, t);
 
-    // screen-space centre/size of the head+shoulders for the wake zone
+    measure();
+  }
+  // screen-space centre/size of the head+shoulders; re-measured each frame because the stage
+  // is moved and scaled by CSS when a screen opens beside him
+  function measure(): void {
     const rect = host.getBoundingClientRect();
     const c = new THREE.Vector3(0, 0.8, 0).project(camera);
     const top = new THREE.Vector3(0, 1.52, 0).project(camera);
@@ -488,6 +502,12 @@ export function createStarFigure(
   const wakeCbs: Array<(a: boolean) => void> = [];
   const clickCbs: Array<() => void> = [];
   let pointer = { x: -1e4, y: -1e4, seen: false };
+  let attendEl: HTMLElement | null = null;
+  let attendGain = 1;
+  const inArea = (x: number, y: number) => {
+    const a = areaOf();
+    return x >= a.left && x <= a.right && y >= a.top && y <= a.bottom;
+  };
   let near = false;
   let held = false;
   let awake = false;
@@ -506,7 +526,7 @@ export function createStarFigure(
     pointer = { x: e.clientX, y: e.clientY, seen: true };
     const dx = e.clientX - figScreen.x;
     const dy = (e.clientY - figScreen.y) * 0.8;
-    near = Math.hypot(dx, dy) < figScreen.r;
+    near = inArea(e.clientX, e.clientY) && Math.hypot(dx, dy) < figScreen.r;
     if (near) lastNear = performance.now();
   }
   function onLeave(): void {
@@ -589,11 +609,27 @@ export function createStarFigure(
     // head: follow pointer when awake, bow when asleep
     let tx = 0;
     let ty = 0.16;
-    if (awake && pointer.seen) {
-      tx = THREE.MathUtils.clamp((pointer.x - figScreen.x) / (window.innerWidth * 0.5), -1, 1) * 0.5;
-      ty = THREE.MathUtils.clamp((pointer.y - (figScreen.y - figScreen.r * 0.45)) / (window.innerHeight * 0.5), -1, 1) * 0.26;
-      if (state === 'listening') ty -= 0.08;
+    measure();
+    const area = areaOf();
+    const halfW = Math.max(120, (area.right - area.left) * 0.5);
+    const halfH = Math.max(120, (area.bottom - area.top) * 0.5);
+    const eyeLine = figScreen.y - figScreen.r * 0.45;
+    if (awake && attendEl && attendEl.isConnected) {
+      // looking at a button: each one turns him by its own amount
+      const b = attendEl.getBoundingClientRect();
+      const bx = b.left + b.width / 2;
+      const by = b.top + b.height / 2;
+      tx = THREE.MathUtils.clamp(((bx - figScreen.x) / halfW) * attendGain, -1, 1) * 0.55;
+      ty = THREE.MathUtils.clamp((by - eyeLine) / halfH, -1, 1) * 0.3;
+    } else if (awake && pointer.seen && inArea(pointer.x, pointer.y)) {
+      tx = THREE.MathUtils.clamp((pointer.x - figScreen.x) / halfW, -1, 1) * 0.5;
+      ty = THREE.MathUtils.clamp((pointer.y - eyeLine) / halfH, -1, 1) * 0.26;
+    } else if (awake && pointer.seen) {
+      // pointer is on the open screen beside him: a calm glance toward it, not tracking
+      tx = THREE.MathUtils.clamp((pointer.x - figScreen.x) / Math.abs(pointer.x - figScreen.x || 1), -1, 1) * 0.14;
+      ty = 0.12;
     }
+    if (awake && state === 'listening') ty -= 0.08;
     if (reduced) {
       head.x = tx;
       head.y = ty;
@@ -677,6 +713,11 @@ export function createStarFigure(
     },
     setProgress(p) {
       uniforms.uProgress.value = Math.max(0, Math.min(1, p));
+    },
+    attend(el, strength = 1) {
+      attendEl = el;
+      attendGain = strength;
+      if (el) lastNear = performance.now();
     },
     holdAwake(on) {
       held = on;

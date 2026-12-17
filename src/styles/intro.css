@@ -15,9 +15,11 @@
   --gold: #ffe4b5;
   --green: #48b878;
   --red: #df5b57;
-  --display: 'Barlow Condensed', sans-serif;
-  --mono: 'DM Mono', monospace;
-  --sans: 'Manrope', sans-serif;
+  --display: 'Cormorant Garamond', 'Times New Roman', serif;
+  --serif: 'Cormorant Garamond', 'Times New Roman', serif;
+  --script: 'Pinyon Script', 'Cormorant Garamond', cursive;
+  --mono: 'Jost', 'Segoe UI', sans-serif; /* labels: spaced capitals */
+  --sans: 'Jost', 'Segoe UI', sans-serif;
   --type: 'Special Elite', monospace;
 }
 

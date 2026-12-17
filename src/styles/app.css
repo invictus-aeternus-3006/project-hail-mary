@@ -57,9 +57,9 @@ body {
   color: var(--c-gold);
 }
 .page-title {
-  margin: 6px 0 0;
-  font: 500 clamp(44px, 5.4vw, 68px) / 0.95 var(--display);
-  letter-spacing: 0.01em;
+  margin: 10px 0 0;
+  font: 400 clamp(58px, 7vw, 88px) / 1 var(--script);
+  letter-spacing: 0;
   color: var(--c-gold-hi);
   text-shadow: 0 0 34px rgba(255, 180, 100, 0.28);
 }

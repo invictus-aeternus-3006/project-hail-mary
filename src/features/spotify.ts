@@ -15,8 +15,10 @@ const SCOPES = 'user-read-currently-playing user-read-playback-state user-modify
 
 const LS_CLIENT = 'spotify-client-id';
 const LS_TOKENS = 'spotify-tokens';
+// localStorage (not sessionStorage): the redirect may come back in another tab or window.
 const SS_VERIFIER = 'spotify-pkce-verifier';
 const SS_STATE = 'spotify-pkce-state';
+const pkce = localStorage;
 
 interface Tokens {
   access: string;
@@ -96,8 +98,8 @@ export async function beginLogin(clientId: string): Promise<void> {
   const verifier = randomString(64);
   const state = randomString(16);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  sessionStorage.setItem(SS_VERIFIER, verifier);
-  sessionStorage.setItem(SS_STATE, state);
+  pkce.setItem(SS_VERIFIER, verifier);
+  pkce.setItem(SS_STATE, state);
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: clientId,
@@ -126,8 +128,8 @@ export async function completeLoginFromUrl(): Promise<string | null> {
     clean();
     return err === 'access_denied' ? 'Spotify access was declined.' : `Spotify error: ${err}`;
   }
-  const verifier = sessionStorage.getItem(SS_VERIFIER);
-  if (!verifier || state !== sessionStorage.getItem(SS_STATE)) {
+  const verifier = pkce.getItem(SS_VERIFIER);
+  if (!verifier || state !== pkce.getItem(SS_STATE)) {
     clean();
     return 'Spotify login could not be verified. Try connecting again.';
   }
@@ -144,9 +146,18 @@ export async function completeLoginFromUrl(): Promise<string | null> {
       }),
     });
     clean();
-    sessionStorage.removeItem(SS_VERIFIER);
-    sessionStorage.removeItem(SS_STATE);
-    if (!res.ok) return `Spotify token exchange failed (${res.status}).`;
+    pkce.removeItem(SS_VERIFIER);
+    pkce.removeItem(SS_STATE);
+    if (!res.ok) {
+      let why = '';
+      try {
+        const j = (await res.json()) as { error?: string; error_description?: string };
+        why = j.error_description || j.error || '';
+      } catch {
+        /* no body */
+      }
+      return `Spotify refused the login (${res.status}${why ? ': ' + why : ''}). Check the Client ID and that ${redirectUri()} is registered exactly.`;
+    }
     const j = (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
     saveTokens({ access: j.access_token, refresh: j.refresh_token, expiresAt: Date.now() + j.expires_in * 1000 });
     return 'ok';

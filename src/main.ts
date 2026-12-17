@@ -322,6 +322,14 @@ async function bootstrap(): Promise<void> {
     // The companion: stars stream out of a flare where the intro's black hole was and form him
     initAtlas();
     atlas?.burst(reduced ? 0 : 450);
+    // A Spotify login that finished during the intro is reported once he has formed
+    if (spotifyLoginResult) {
+      const note = spotifyLoginResult === 'ok' ? 'Spotify is linked. I can see what you are playing now.' : spotifyLoginResult;
+      window.setTimeout(() => {
+        if (spotifyLoginResult === 'ok') showPage('music');
+        atlasSay(note);
+      }, 3200);
+    }
     if (!reduced) {
       const flare = $('homeFlare');
       flare?.classList.remove('go');
@@ -456,7 +464,19 @@ async function bootstrap(): Promise<void> {
     if (atlas) return;
     const stage = $('homeStage');
     if (!stage) return;
-    atlas = createStarFigure(stage, { reducedMotion: reduced, origin: BURST_ORIGIN });
+    atlas = createStarFigure(stage, {
+      reducedMotion: reduced,
+      origin: BURST_ORIGIN,
+      // with a screen open beside him, only the column left of it is his
+      area: () => {
+        const sheet = document.querySelector<HTMLElement>('#app > .app-sheet');
+        const right =
+          document.body.classList.contains('sheet-open') && sheet && window.innerWidth > 980
+            ? sheet.getBoundingClientRect().left
+            : window.innerWidth;
+        return { left: 0, right, top: 0, bottom: window.innerHeight };
+      },
+    });
     const nameEl = $('homeName');
     if (nameEl) nameEl.textContent = COMPANION_NAME;
     atlas.onWakeChange((awake) => {
@@ -1100,16 +1120,22 @@ async function bootstrap(): Promise<void> {
     markBar(null);
   }
   let topicHoverTimer = 0;
-  document.querySelectorAll<HTMLButtonElement>('#homeBar [data-open]').forEach((b) => {
+  const barButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#homeBar [data-open]'));
+  barButtons.forEach((b, i) => {
     const topic = b.dataset.open as ScreenId;
+    // outer buttons turn his head further than the ones right below him
+    const mid = (barButtons.length - 1) / 2 || 1;
+    const strength = 0.6 + (1.1 * Math.abs(i - mid)) / mid;
     b.addEventListener('click', () => openSheet(topic));
     // hovering (or keyboard focus) previews that topic's animation
     const preview = () => {
       window.clearTimeout(topicHoverTimer);
       atlas?.setTopic(topic);
+      atlas?.attend(b, strength);
     };
     const end = () => {
       window.clearTimeout(topicHoverTimer);
+      atlas?.attend(null);
       topicHoverTimer = window.setTimeout(() => atlas?.setTopic(sheetPage), 350);
     };
     b.addEventListener('pointerenter', preview);
@@ -1307,18 +1333,14 @@ async function bootstrap(): Promise<void> {
       const pending = dayTasks.filter((t) => !t.done).length;
       const doneCount = dayTasks.length - pending;
       const isSelected = selectedDate === iso;
-      const dots: string[] = [];
-      if (exam) dots.push('<i class="dot exam" title="Exam"></i>');
-      if (pending) dots.push('<i class="dot pending" title="Pending"></i>');
-      if (doneCount) dots.push('<i class="dot done" title="Done"></i>');
+      const taskNote = pending ? `${pending} to do` : doneCount ? 'all done' : '';
       const blockedFor = state.blocked?.[iso];
       return `<button type="button" class="day-tile${isSelected ? ' selected' : ''}${exam ? ' has-exam' : ''}${blockedFor ? ' is-blocked' : ''}${
         iso === today ? ' is-today' : ''
       }" data-date="${iso}">
           <span class="day-wd">${iso === today ? 'TODAY' : fmt(iso, { weekday: 'short' }).toUpperCase()}</span>
           <span class="day-num">${fmt(iso, { day: 'numeric' })}</span>
-          <span class="day-note">${exam ? escHtml(exam.name) : blockedFor ? escHtml(blockedFor) : dayTasks.length ? `${dayTasks.length} task${dayTasks.length === 1 ? '' : 's'}` : ''}</span>
-          <span class="day-dots">${dots.join('')}</span>
+          <span class="day-note">${exam ? escHtml(exam.name) : blockedFor ? escHtml(blockedFor) : taskNote}</span>
         </button>`;
     });
 
@@ -2378,8 +2400,6 @@ async function bootstrap(): Promise<void> {
     if (!document.hidden) void pollSpotify();
   });
   renderSpotify();
-  if (spotifyLoginResult === 'ok') showToast('Spotify linked.');
-  else if (spotifyLoginResult) showToast(spotifyLoginResult);
   void pollSpotify();
   void restoreVault();
 

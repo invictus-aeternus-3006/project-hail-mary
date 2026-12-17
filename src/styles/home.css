@@ -59,8 +59,8 @@
   white-space: nowrap;
 }
 .home-name span {
-  font: 700 12px var(--mono);
-  letter-spacing: 0.5em;
+  font: 500 15px var(--serif);
+  letter-spacing: 0.42em;
   color: rgba(255, 226, 184, 0.75);
   transition: color 0.6s ease, text-shadow 0.6s ease;
 }
@@ -77,22 +77,30 @@
 body.companion-awake .home-name span { color: #ffe9c7; text-shadow: 0 0 18px rgba(255, 200, 130, 0.6); }
 body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 180, 106, 0.45); }
 
+/* what he says floats above his head, as a quotation */
 .home-caption {
   position: absolute;
   left: 50%;
-  bottom: 158px;
-  transform: translate(-50%, 8px);
+  top: clamp(64px, 9vh, 96px);
+  transform: translate(-50%, -6px);
   z-index: 2;
-  width: min(640px, calc(100vw - 48px));
+  width: min(600px, calc(100vw - 48px));
   margin: 0;
   text-align: center;
-  font: 500 15px/1.55 var(--sans);
-  color: #f3ede2;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.9);
+  font: italic 400 clamp(17px, 1.5vw, 21px)/1.42 var(--serif);
+  letter-spacing: 0.005em;
+  color: #f6ead6;
+  text-shadow: 0 0 22px rgba(0, 0, 0, 1), 0 0 3px rgba(0, 0, 0, 0.9);
+  text-wrap: balance;
+  quotes: '\201C' '\201D';
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.home-caption::before,
+.home-caption::after { color: var(--c-gold, #ffc27a); font-size: 1.5em; line-height: 0; vertical-align: -0.28em; }
+.home-caption::before { content: open-quote; margin-right: 0.12em; }
+.home-caption::after { content: close-quote; margin-left: 0.08em; }
 .home-caption.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------------- the dock: ask line + topic bar ---------------- */
@@ -206,7 +214,7 @@ body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 
   .home-bar-btn { min-width: 0; flex: 1; padding: 9px 4px 7px; }
   .home-bar-btn span { font-size: 10px; }
   .home-name { bottom: 196px; }
-  .home-caption { bottom: 146px; font-size: 14px; }
+  .home-caption { top: 70px; font-size: 16px; }
   .home-hud { left: 18px; top: 18px; }
 }
 
@@ -247,7 +255,7 @@ body.sheet-open #app > .app-sheet {
   body.sheet-open .home-name,
   body.sheet-open .home-caption,
   body.sheet-open .home-dock { left: calc((100vw - var(--sheet-w)) / 2); }
-  body.sheet-open .home-caption { width: min(440px, calc(100vw - var(--sheet-w) - 40px)); font-size: 14px; }
+  body.sheet-open .home-caption { width: min(400px, calc(100vw - var(--sheet-w) - 40px)); font-size: 16px; }
   body.sheet-open .home-dock { width: calc(100vw - var(--sheet-w) - 24px); }
   body.sheet-open .home-bar-btn { min-width: 50px; padding: 10px 8px; }
   body.sheet-open .home-bar-btn span { display: none; }
@@ -286,7 +294,6 @@ body:not(.sheet-open) .np-bar { top: 18px; bottom: auto; }
 /* while he talks the caption takes the name plate's place */
 .home-name { transition: opacity 0.4s ease; }
 body.captioning .home-name { opacity: 0; }
-.home-caption { bottom: 150px; }
 
 /* the flare the stars burst out of (where the intro's black hole was): a moment, not a backdrop */
 .home-flare {
@@ -331,5 +338,4 @@ body.captioning .home-name { opacity: 0; }
 }
 .home-undo.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .home-undo:hover { background: rgba(255, 194, 122, 0.12); }
-body.can-undo .home-caption { bottom: 190px; }
 body.can-undo .home-name { bottom: 254px; }
