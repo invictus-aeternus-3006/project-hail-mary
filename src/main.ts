@@ -819,21 +819,21 @@ async function bootstrap(): Promise<void> {
         return `${TOPIC_NAME[c.page]}. ${buildScreenStatus(c.page, state, new Date())}`;
       }
       case 'block': {
-        remember(`block ${c.dates.length} day${c.dates.length === 1 ? '' : 's'}`);
+        remember(`reserve ${c.dates.length} day${c.dates.length === 1 ? '' : 's'}`);
         state.blocked = { ...(state.blocked ?? {}) };
         for (const d of c.dates) state.blocked[d] = c.label;
         selectedDate = c.dates[0];
         await save();
         openSheet('calendar');
         const exams = state.exams.filter((e) => c.dates.includes(e.date));
-        return `Blocked ${describeDays(c.dates)} for ${c.label}.${
-          exams.length ? ` Heads up: ${exams.map((e) => e.name).join(' and ')} falls inside that block.` : ''
+        return `Reserved ${describeDays(c.dates)} for ${c.label}.${
+          exams.length ? ` Note that ${exams.map((e) => e.name).join(' and ')} falls within those days.` : ''
         }`;
       }
       case 'unblock': {
         const had = c.dates.filter((d) => state.blocked?.[d]);
-        if (!had.length) return `${describeDays(c.dates)} ${c.dates.length === 1 ? 'was not' : 'were not'} blocked.`;
-        remember(`unblock ${had.length} day${had.length === 1 ? '' : 's'}`);
+        if (!had.length) return `${describeDays(c.dates)} ${c.dates.length === 1 ? 'was not' : 'were not'} reserved.`;
+        remember(`free ${had.length} day${had.length === 1 ? '' : 's'}`);
         const next = { ...(state.blocked ?? {}) };
         for (const d of had) delete next[d];
         state.blocked = next;
@@ -2552,15 +2552,31 @@ async function bootstrap(): Promise<void> {
   }
 
   let spotifyRefused = false;
-  let spotifyRetryAt = 0;
+  let spotifyRetryAt = Number(localStorage.getItem('spotify-retry-at') || 0);
+  let spotifyRefusedSaved = spotifyRetryAt > Date.now();
   async function pollSpotify(): Promise<void> {
     if (!isSpotifyConnected() || document.hidden) return;
     // Spotify refused (owner has no Premium): ask again only every few hours, not every 5 s
-    if (spotifyRefused && Date.now() < spotifyRetryAt) return;
+    if ((spotifyRefused || spotifyRefusedSaved) && Date.now() < spotifyRetryAt) {
+      if (!spotifyRefused) {
+        // known from an earlier launch: show the explanation without asking Spotify again
+        spotifyRefusedSaved = false;
+        spotifyRefused = true;
+        const t = $('spIdleTitle');
+        const n = $('spIdleNote');
+        if (t) t.textContent = 'Spotify is refusing this app.';
+        if (n) n.textContent = 'Spotify only answers developer apps whose owner has Premium. Your link is fine; it will be tried again later.';
+        const fold = $('spFoldNote');
+        if (fold) fold.textContent = 'Linked, but Spotify needs Premium';
+        renderSpotify();
+      }
+      return;
+    }
     const r = await fetchNowPlaying();
     const refused = r === 'owner-premium';
     if (refused !== spotifyRefused) {
       spotifyRefused = refused;
+      if (!refused) localStorage.removeItem('spotify-retry-at');
       const t = $('spIdleTitle');
       const n = $('spIdleNote');
       if (t) t.textContent = refused ? 'Spotify is refusing this app.' : 'Nothing playing right now.';
@@ -2573,6 +2589,7 @@ async function bootstrap(): Promise<void> {
     if (foldNote) foldNote.textContent = refused ? 'Linked, but Spotify needs Premium' : 'Linked';
     if (refused) {
       spotifyRetryAt = Date.now() + 3 * 3600 * 1000;
+      localStorage.setItem('spotify-retry-at', String(spotifyRetryAt));
       np = null;
       renderSpotify();
       return;

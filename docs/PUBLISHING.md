@@ -1,4 +1,17 @@
-# Putting Project Hail Mary online (free)
+# Installing Project Hail Mary
+
+## On this laptop, today (no internet address needed)
+
+Double-click **Install Project Hail Mary.cmd** in the project folder. It builds the app and
+opens it in your browser. Choose **Install on this device** under Enter (or the install icon
+at the right of the address bar in Chrome or Edge). It then lives in your Start menu with its
+own icon and window, works with no connection, and you can close the black window.
+Run the file again whenever you want to install a newer version.
+
+This installed copy has its own storage, separate from the one you use while we work on the
+app: carry your plan across with Settings, *Your phone*, *Send a dock file* / *Open a dock file*.
+
+## On your phone: put it online first (free)
 
 The app is a set of static files, so GitHub Pages can host it at no cost. Once it is
 online it has a proper address your phone can open, install to the home screen, and
