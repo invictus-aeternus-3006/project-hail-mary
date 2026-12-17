@@ -336,7 +336,7 @@
             <div class="music-controls-panel">
               <div class="kicker">On this device</div>
               <h3 id="trackTitle" class="track-title">Nothing loaded</h3>
-              <p class="small muted" id="trackMeta">Select local audio files from your device to build an offline queue.</p>
+              <p class="small muted" id="trackMeta">Your own songs, played from this device. Nothing is uploaded.</p>
 
               <div class="audio-seek-row">
                 <span class="mono-time" id="audioCurrentTime">00:00</span>
@@ -353,8 +353,11 @@
                 </label>
               </div>
 
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-                <label class="btn" for="localAudioInput" style="cursor:pointer">Add music</label>
+              <p class="music-folder" id="musicFolderName">No music folder linked yet.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+                <button class="btn primary" id="musicFolderLink" type="button">Link a music folder</button>
+                <label class="btn" for="localAudioInput" style="cursor:pointer">Add songs</label>
+                <button class="btn ghost hide" id="musicFolderForget" type="button">Forget folder</button>
                 <input type="file" id="localAudioInput" accept="audio/*" multiple class="hide">
               </div>
             </div>

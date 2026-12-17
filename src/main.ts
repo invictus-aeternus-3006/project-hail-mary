@@ -119,7 +119,10 @@ const PDF_POS_KEY = 'hail-mary-pdf-positions-v1';
 interface LocalAudioTrack {
   id: string;
   name: string;
+  /** an object URL; made only when the song is first played, for folder songs */
   url: string;
+  getFile?: () => Promise<File>;
+  fromFolder?: boolean;
 }
 
 async function idbGetAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
@@ -922,7 +925,7 @@ async function bootstrap(): Promise<void> {
         const local = rankMatches(c.query, audioQueue, (t) => t.name);
         if (local.length) {
           playTrackAt(audioQueue.indexOf(local[0]));
-          return `Playing ${local[0].name} from your local files.`;
+          return `Playing ${songName(local[0].name)} from your music.`;
         }
         if (!isSpotifyConnected()) {
           openSpotifySearch(c.query);
@@ -979,7 +982,7 @@ async function bootstrap(): Promise<void> {
           if (c.action === 'pause') audioEl.pause();
           else if (c.action === 'resume') void audioEl.play();
           else playTrackAt((audioIndex + (c.action === 'next' ? 1 : -1) + audioQueue.length) % audioQueue.length);
-          return c.action === 'pause' ? 'Paused.' : c.action === 'resume' ? 'Resuming.' : `Now: ${audioQueue[audioIndex]?.name ?? 'next track'}.`;
+          return c.action === 'pause' ? 'Paused.' : c.action === 'resume' ? 'Resuming.' : `Now: ${audioQueue[audioIndex] ? songName(audioQueue[audioIndex].name) : 'the next song'}.`;
         }
         if (isSpotifyConnected()) {
           await spotifyAction(c.action === 'resume' ? 'play' : c.action);
@@ -2349,6 +2352,8 @@ async function bootstrap(): Promise<void> {
   const songName = (name: string) => name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ');
   const localLoaded = () => audioIndex >= 0 && !!audioQueue[audioIndex];
   const localPlaying = () => localLoaded() && !audioEl.paused;
+  let musicHandle: DirHandle | null = null;
+  let musicNeedsReconnect = false;
 
   // ==================== THE RECORD PLAYER ====================
   // Shows the Spotify track when one is playing; otherwise plays sound generated on this device.
@@ -2392,6 +2397,11 @@ async function bootstrap(): Promise<void> {
       set('recordTitle', song);
       set('recordSub', 'Press the record to play');
       if (label) label.style.backgroundImage = '';
+    } else if (audioQueue.length || (musicHandle && musicNeedsReconnect)) {
+      set('recordKicker', 'Your music');
+      set('recordTitle', audioQueue.length ? songName(audioQueue[0].name) : musicHandle!.name);
+      set('recordSub', audioQueue.length ? 'Press the record to play' : 'Press the record to allow your folder');
+      if (label) label.style.backgroundImage = '';
     } else if (isSpotifyConnected() && np) {
       set('recordKicker', 'Spotify · paused');
       set('recordTitle', np.title);
@@ -2428,7 +2438,10 @@ async function bootstrap(): Promise<void> {
   $('recordNext')?.addEventListener('click', () => {
     if (audioQueue.length) playTrackAt((audioIndex + 1) % audioQueue.length);
   });
-  $('recordAdd')?.addEventListener('click', () => $('localAudioInput')?.click());
+  $('recordAdd')?.addEventListener('click', () => {
+    if (!musicHandle || musicNeedsReconnect) void linkMusicFolder();
+    else $('localAudioInput')?.click();
+  });
   $('recordDisc')?.addEventListener('click', async () => {
     if (localPlaying()) {
       audioEl.pause();
@@ -2437,7 +2450,16 @@ async function bootstrap(): Promise<void> {
     } else if (noise.isPlaying()) {
       noise.stop();
     } else if (localLoaded()) {
-      void audioEl.play();
+      if (audioEl.src) void audioEl.play();
+      else playTrackAt(audioIndex);
+    } else if (musicNeedsReconnect && musicHandle) {
+      // a click is what the browser needs to allow the folder again
+      if (await ensurePermission(musicHandle, true)) {
+        await loadMusicFolder(musicHandle);
+        if (audioQueue.length) playTrackAt(0);
+      }
+    } else if (audioQueue.length) {
+      playTrackAt(0);
     } else if (isSpotifyConnected() && np) {
       await spotifyAction('play');
     } else {
@@ -2916,7 +2938,7 @@ async function bootstrap(): Promise<void> {
               </div>`
             )
             .join('')
-        : '<p class="small muted">Queue empty. Select local audio files above.</p>';
+        : '<p class="small muted">No songs yet. Link a music folder, or add songs above.</p>';
 
       queueEl.querySelectorAll<HTMLButtonElement>('[data-play-idx]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2930,10 +2952,110 @@ async function bootstrap(): Promise<void> {
     if (idx < 0 || idx >= audioQueue.length) return;
     audioIndex = idx;
     renderRecord();
-    audioEl.src = audioQueue[idx].url;
-    void audioEl.play();
+    const track = audioQueue[idx];
+    void (async () => {
+      if (!track.url && track.getFile) {
+        try {
+          track.url = URL.createObjectURL(await track.getFile());
+        } catch {
+          showToast(`${songName(track.name)} could not be opened. It may have been moved.`);
+          return;
+        }
+      }
+      if (audioIndex !== idx) return;
+      audioEl.src = track.url;
+      void audioEl.play();
+      renderAudioUi();
+    })();
     renderAudioUi();
   }
+
+  // ---------- the music folder: linked once, remembered ----------
+  const MUSIC_KEY = 'musicFolderHandle';
+  const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba|webm)$/i;
+  function renderMusicFolder(): void {
+    const name = $('musicFolderName');
+    const linkBtn = $('musicFolderLink');
+    const forget = $('musicFolderForget');
+    const folderSongs = audioQueue.filter((t) => t.fromFolder).length;
+    if (name)
+      name.textContent = !musicHandle
+        ? 'No music folder linked yet. Link one and your songs are here every time you open the app.'
+        : musicNeedsReconnect
+          ? `${musicHandle.name}: your browser asks you to allow it again after a restart.`
+          : `${musicHandle.name} · ${folderSongs} song${folderSongs === 1 ? '' : 's'}`;
+    if (linkBtn) linkBtn.textContent = !musicHandle ? 'Link a music folder' : musicNeedsReconnect ? 'Allow music folder' : 'Change folder';
+    forget?.classList.toggle('hide', !musicHandle);
+    const rec = $('recordAdd');
+    if (rec) rec.textContent = !musicHandle ? 'Link a music folder' : musicNeedsReconnect ? 'Allow music folder' : 'Add music';
+  }
+  async function loadMusicFolder(h: DirHandle): Promise<void> {
+    const entries = (await scanDirectory(h, 4, 3000))
+      .filter((e) => AUDIO_EXT.test(e.name))
+      .sort((a, b) => [...a.path, a.name].join('/').localeCompare([...b.path, b.name].join('/'), undefined, { numeric: true }));
+    const playingId = localLoaded() ? audioQueue[audioIndex].id : null;
+    // replace the folder's songs, keep any added one by one
+    for (const t of audioQueue.filter((t) => t.fromFolder && t.url)) URL.revokeObjectURL(t.url);
+    const loose = audioQueue.filter((t) => !t.fromFolder);
+    audioQueue.length = 0;
+    audioQueue.push(
+      ...entries.map((e) => ({ id: `dir:${[...e.path, e.name].join('/')}`, name: e.name, url: '', getFile: e.getFile, fromFolder: true })),
+      ...loose
+    );
+    audioIndex = playingId ? audioQueue.findIndex((t) => t.id === playingId) : -1;
+    musicNeedsReconnect = false;
+    renderMusicFolder();
+    renderAudioUi();
+    renderRecord();
+  }
+  /** Links a folder, or re-allows the remembered one. Needs a click (browsers insist). */
+  async function linkMusicFolder(change = false): Promise<void> {
+    if (!supportsFolderAccess()) {
+      showToast('This browser cannot remember folders. Use Chrome or Edge, or add songs one by one.');
+      $('localAudioInput')?.click();
+      return;
+    }
+    if (musicHandle && musicNeedsReconnect && !change) {
+      if (await ensurePermission(musicHandle, true)) await loadMusicFolder(musicHandle);
+      return;
+    }
+    const h = await pickFolder('hail-mary-music');
+    if (!h) return;
+    musicHandle = h;
+    if (db) await saveHandle(db, STORES.META, h, MUSIC_KEY);
+    await loadMusicFolder(h);
+    const n = audioQueue.filter((t) => t.fromFolder).length;
+    showToast(n ? `${n} song${n === 1 ? '' : 's'} from ${h.name}. They will be here next time too.` : `No songs found in ${h.name}.`);
+  }
+  $('musicFolderLink')?.addEventListener('click', () => void linkMusicFolder(!!musicHandle && !musicNeedsReconnect));
+  $('musicFolderForget')?.addEventListener('click', async () => {
+    musicHandle = null;
+    musicNeedsReconnect = false;
+    if (db) await saveHandle(db, STORES.META, null, MUSIC_KEY);
+    const wasPlaying = localLoaded() && audioQueue[audioIndex].fromFolder;
+    if (wasPlaying) audioEl.pause();
+    const loose = audioQueue.filter((t) => !t.fromFolder);
+    audioQueue.length = 0;
+    audioQueue.push(...loose);
+    audioIndex = wasPlaying ? -1 : Math.min(audioIndex, audioQueue.length - 1);
+    renderMusicFolder();
+    renderAudioUi();
+    renderRecord();
+    showToast('Music folder forgotten. Your files are untouched.');
+  });
+  void (async () => {
+    if (!db) return renderMusicFolder();
+    try {
+      musicHandle = await loadHandle(db, STORES.META, MUSIC_KEY);
+      if (musicHandle) {
+        if (await ensurePermission(musicHandle, false)) await loadMusicFolder(musicHandle);
+        else musicNeedsReconnect = true;
+      }
+    } catch {
+      musicHandle = null;
+    }
+    renderMusicFolder();
+  })();
 
   audioEl.addEventListener('play', renderAudioUi);
   audioEl.addEventListener('pause', renderAudioUi);

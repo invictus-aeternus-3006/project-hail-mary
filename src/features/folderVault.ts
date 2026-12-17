@@ -123,10 +123,10 @@ export function supportsFolderAccess(): boolean {
   return typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function';
 }
 
-export async function pickFolder(): Promise<DirHandle | null> {
+export async function pickFolder(id = 'hail-mary-archive'): Promise<DirHandle | null> {
   const picker = (window as unknown as { showDirectoryPicker: (o: object) => Promise<DirHandle> }).showDirectoryPicker;
   try {
-    return await picker({ id: 'hail-mary-archive', mode: 'read' });
+    return await picker({ id, mode: 'read', startIn: id === 'hail-mary-music' ? 'music' : undefined });
   } catch {
     return null; // user cancelled
   }
@@ -191,15 +191,15 @@ function req<T>(r: IDBRequest<T>): Promise<T> {
   });
 }
 
-export async function saveHandle(db: IDBDatabase, store: string, handle: DirHandle | null): Promise<void> {
+export async function saveHandle(db: IDBDatabase, store: string, handle: DirHandle | null, key = HANDLE_KEY): Promise<void> {
   const tx = db.transaction(store, 'readwrite');
   const s = tx.objectStore(store);
-  if (handle) await req(s.put({ key: HANDLE_KEY, handle }));
-  else await req(s.delete(HANDLE_KEY));
+  if (handle) await req(s.put({ key, handle }));
+  else await req(s.delete(key));
 }
 
-export async function loadHandle(db: IDBDatabase, store: string): Promise<DirHandle | null> {
+export async function loadHandle(db: IDBDatabase, store: string, key = HANDLE_KEY): Promise<DirHandle | null> {
   const tx = db.transaction(store, 'readonly');
-  const rec = (await req(tx.objectStore(store).get(HANDLE_KEY))) as { handle?: DirHandle } | undefined;
+  const rec = (await req(tx.objectStore(store).get(key))) as { handle?: DirHandle } | undefined;
   return rec?.handle ?? null;
 }

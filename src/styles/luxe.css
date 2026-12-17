@@ -217,3 +217,5 @@ input[type='file'].input { padding: 10px 0; font: 300 13px var(--sans); }
 .record-mini:hover { border-color: rgba(255, 194, 122, 0.6); box-shadow: 0 0 0 4px rgba(255, 194, 122, 0.12); }
 .record-add { margin-bottom: 4px; }
 .record-gap { margin-top: 18px; }
+
+.music-folder { margin: 16px 0 0; font: italic 400 16px/1.4 var(--serif); color: var(--lx-ivory-soft, #bdb3a2); }
