@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#050608">
+<meta name="theme-color" content="#000000">
 <title>PROJECT HAIL MARY — Mission Control</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -48,7 +48,6 @@
 
 <!-- ==================== SHARED SPACECRAFT APPLICATION ==================== -->
 <div id="app">
-  <canvas id="spacecraftCanvas" aria-hidden="true"></canvas>
 
   <!-- ==================== HOME: the companion ==================== -->
   <section class="home" id="home" aria-label="Companion">
@@ -60,7 +59,9 @@
     <div class="home-name"><span id="homeName">COMPANION</span><i id="homeState">ASLEEP</i></div>
     <p class="home-caption" id="homeCaption" aria-live="polite"></p>
     <div class="home-dock" id="homeDock">
+      <button type="button" class="home-undo" id="homeUndo">UNDO</button>
       <form class="home-ask" id="homeAskForm" autocomplete="off">
+        <button type="button" class="home-mic" id="voiceCommand" aria-pressed="false" aria-label="Talk to him (voice)" title="Talk"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg></button>
         <input id="homeAsk" placeholder="Ask him something, or tell him what to do…" aria-label="Talk to your companion">
         <button type="submit" aria-label="Send">↵</button>
       </form>
@@ -77,35 +78,12 @@
 
   <div class="shell app-sheet" id="appSheet">
     <button class="sheet-close" id="sheetClose" type="button" aria-label="Back to companion">← BACK</button>
-    <header class="topbar">
-      <div class="brand">
-        <div class="brandmark" aria-hidden="true"><span></span></div>
-        <div>
-          <strong>PROJECT HAIL MARY</strong>
-          <small>DEEP-FIELD MISSION CONTROL / LOCAL-FIRST</small>
-        </div>
-      </div>
-      <div class="top-right">
-        <span class="status" id="offlineStatus">OFFLINE-FIRST READY</span>
-        <span class="user-chip" id="userChip">UNIDENTIFIED SPECIALIST</span>
-      </div>
-    </header>
-
-    <nav class="nav" aria-label="Mission Control Navigation">
-      <button class="active" data-page="control">01 / MISSION CONTROL</button>
-      <button data-page="calendar">02 / CALENDAR</button>
-      <button data-page="archive">03 / MISSION ARCHIVE</button>
-      <button data-page="log">04 / MISSION LOG</button>
-      <button data-page="music">05 / MUSIC</button>
-      <button data-page="systems">06 / SYSTEMS &amp; SYNC</button>
-    </nav>
-
     <!-- 01 / MISSION CONTROL -->
     <section class="page active" id="page-control">
       <header class="mc-head">
         <div>
           <div class="kicker" id="todayLabel"></div>
-          <h2 class="mc-title">Mission Control</h2>
+          <h2 class="page-title">Today</h2>
         </div>
         <div class="mc-countdown">
           <b id="nextCountdown">--</b>
@@ -113,18 +91,10 @@
         </div>
       </header>
 
-      <div class="mc-progress">
-        <div class="mc-progress-top">
-          <span>MISSION COMPLETION</span>
-          <span><b id="statDone">0</b> <i id="statTotal">/ 0 CLEARED</i> · <strong id="statProgress">0%</strong></span>
-        </div>
-        <div class="progress-track"><div class="progress-fill" id="overallBar"></div></div>
-      </div>
-
       <div class="mc-grid">
         <div class="panel mc-brief">
           <div class="section-head">
-            <h3>Today</h3>
+            <h3>Objectives</h3>
             <span id="todayTaskCount">0 OBJECTIVES</span>
           </div>
           <div class="mc-pack" id="todayPack"></div>
@@ -133,7 +103,7 @@
         </div>
 
         <div class="panel mc-timer">
-          <div class="section-head"><h3>Study Timer</h3></div>
+          <div class="section-head"><h3>Study timer</h3><span>FOCUS</span></div>
           <div class="timer-display" id="studyTimerDisplay">00:00:00</div>
           <div class="form-grid">
             <div class="field-wrap">
@@ -160,12 +130,12 @@
     <section class="page" id="page-calendar">
       <header class="page-head">
         <div>
-          <div class="kicker">MISSION WINDOW</div>
-          <h2 class="page-title">Calendar</h2>
+          <div class="kicker">THE ROUTE TO EXAM DAY</div>
+          <h2 class="page-title">Plan</h2>
         </div>
       </header>
 
-      <div class="panel" style="padding:19px">
+      <div class="plan-board">
         <div class="cal-header">
           <h3 id="calMonthTitle">—</h3>
           <div class="cal-legend">
@@ -199,11 +169,11 @@
         <div class="divider"></div>
         <div class="grid two-col-split">
           <div>
-            <h3 style="font:600 16px var(--display);letter-spacing:.1em;margin-top:0">CONFIRMED DEPLOYMENTS</h3>
+            <h3 class="sub-h">CONFIRMED DEPLOYMENTS</h3>
             <div id="examList"></div>
           </div>
           <div>
-            <h3 style="font:600 16px var(--display);letter-spacing:.1em;margin-top:0">ROUTE PARAMETERS</h3>
+            <h3 class="sub-h">ROUTE PARAMETERS</h3>
             <div class="form-grid">
               <div class="field-wrap"><label class="field">Prep start date</label><input type="date" class="input" id="prepStart"></div>
               <div class="field-wrap"><label class="field">Daily hours</label><input type="number" min="1" max="16" class="input" id="dailyHours" value="6"></div>
@@ -219,7 +189,7 @@
       <header class="page-head">
         <div>
           <div class="kicker">LINKED FOLDER · READ-ONLY</div>
-          <h2 class="page-title">Mission Archive</h2>
+          <h2 class="page-title">Files</h2>
         </div>
         <div class="vault-actions">
           <span class="pill" id="vaultStatus">NO FOLDER LINKED</span>
@@ -279,11 +249,19 @@
       <header class="page-head">
         <div>
           <div class="kicker">OBJECTIVES &amp; SESSIONS</div>
-          <h2 class="page-title">Mission Log</h2>
+          <h2 class="page-title">Progress</h2>
         </div>
       </header>
+      <div class="mc-progress level">
+        <div class="mc-progress-top">
+          <span>MISSION COMPLETION</span>
+          <span><b id="statDone">0</b> <i id="statTotal">/ 0 CLEARED</i> · <strong id="statProgress">0%</strong></span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="overallBar"></div></div>
+      </div>
 
-      <div class="panel" style="padding:18px">
+
+      <div class="panel">
         <div class="task-tools">
           <input class="input" id="taskSearch" placeholder="Search objectives...">
           <select id="taskFilter">
@@ -296,16 +274,16 @@
         <div id="allTasks"></div>
       </div>
 
-      <div class="grid two-col-split" style="margin-top:16px">
-        <div class="panel" style="padding:18px">
-          <div class="section-head" style="padding-top:0">
+      <div class="grid two-col-split">
+        <div class="panel">
+          <div class="section-head">
             <h3>STUDY SESSION HISTORY</h3>
             <span id="sessionTotalsBadge">0 MIN TOTAL</span>
           </div>
           <div id="sessionHistoryList"></div>
         </div>
-        <div class="panel" style="padding:18px">
-          <div class="section-head" style="padding-top:0">
+        <div class="panel">
+          <div class="section-head">
             <h3>SUBJECT BREAKDOWN</h3>
             <span>RECORDED TIME</span>
           </div>
@@ -375,7 +353,7 @@
       </div>
 
       <div class="music-local">
-        <div class="panel" style="padding:22px">
+        <div class="panel">
           <div class="music-deck">
             <div class="vinyl-stage">
               <div class="vinyl-disc" id="vinylDisc" aria-hidden="true">
@@ -389,7 +367,7 @@
             </div>
             <div class="music-controls-panel">
               <div class="kicker">LOCAL FILES · OFFLINE</div>
-              <h3 id="trackTitle" style="margin:4px 0 6px;font:700 22px var(--display);letter-spacing:.04em">NO TRACK LOADED</h3>
+              <h3 id="trackTitle" class="track-title">NO TRACK LOADED</h3>
               <p class="small muted" id="trackMeta">Select local audio files from your device to build an offline queue.</p>
 
               <div class="audio-seek-row">
@@ -415,7 +393,7 @@
           </div>
 
           <div class="divider"></div>
-          <h3 style="font:600 15px var(--display);letter-spacing:.1em;margin-top:0">OFFLINE QUEUE</h3>
+          <h3 class="sub-h">OFFLINE QUEUE</h3>
           <div id="audioQueueList"></div>
         </div>
 
@@ -426,14 +404,14 @@
     <section class="page" id="page-systems">
       <header class="page-head">
         <div>
-          <div class="kicker">PROFILE · DATA · DEVICE</div>
+          <div class="kicker">PROFILE · DATA · DEVICE · COMPANION</div>
           <h2 class="page-title">Systems</h2>
         </div>
       </header>
 
       <div class="grid main-grid">
-        <div class="panel" style="padding:18px">
-          <h3 style="font:600 16px var(--display);letter-spacing:.12em;margin-top:0">SPECIALIST PROFILE</h3>
+        <div class="panel">
+          <h3 class="sub-h">SPECIALIST PROFILE</h3>
           <div class="form-grid">
             <div class="field-wrap"><label class="field">Callsign</label><input class="input" id="profileName" maxlength="16" autocomplete="nickname"></div>
             <div class="field-wrap">
@@ -454,7 +432,7 @@
           <button class="btn" id="saveProfile">SAVE PROFILE</button>
 
           <div class="divider"></div>
-          <h3 style="font:600 16px var(--display);letter-spacing:.12em">LOCAL BACKUP &amp; RESTORATION</h3>
+          <h3 class="sub-h">LOCAL BACKUP &amp; RESTORATION</h3>
           <p class="small muted">Profile, exams, objectives and sessions as one JSON file.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn primary" id="exportData">EXPORT MISSION DATA</button>
@@ -467,6 +445,25 @@
             <button class="btn ghost" id="localLogoutBtn">SWITCH SPECIALIST (KEEP DATA)</button>
             <button class="btn ghost" id="resetAll">RESET ALL LOCAL DATA</button>
           </div>
+        </div>
+
+        <div class="panel companion-card">
+          <div class="section-head"><h3>Companion</h3><span id="companionTag">ON-DEVICE · NO AI SERVICE</span></div>
+          <div class="dial">
+            <label for="tarsHumourSlider">Humour</label>
+            <input type="range" id="tarsHumourSlider" min="0" max="100" step="5" value="65">
+            <b id="tarsHumourVal">65%</b>
+          </div>
+          <div class="dial">
+            <label for="tarsHonestySlider">Honesty</label>
+            <input type="range" id="tarsHonestySlider" min="0" max="100" step="5" value="90">
+            <b id="tarsHonestyVal">90%</b>
+          </div>
+          <div class="companion-row">
+            <button class="btn ghost" id="atlasVoiceOut" type="button" aria-pressed="true">VOICE ON</button>
+            <small class="muted" id="voiceStatus">VOICE STANDBY</small>
+          </div>
+          <p class="small muted">He understands plain commands typed or spoken in the line under him. Type <b>help</b> to see them all.</p>
         </div>
 
         <div class="panel side-card">
@@ -493,70 +490,10 @@
     <div class="np-mini"><div id="npFill"></div></div>
   </div>
 
-  <!-- ==================== ATLAS — PERSISTENT 3D COMPANION ==================== -->
-  <div class="atlas-dock" id="atlasDock" role="button" tabindex="0" aria-label="Open ATLAS companion bay" aria-expanded="false">
-    <div class="atlas-dock-stage" id="atlasDockHost"></div>
-    <div class="atlas-dock-meta">
-      <div class="atlas-dock-head"><span class="atlas-led" aria-hidden="true"></span><strong>ATLAS</strong><em id="atlasDockState">IDLE</em></div>
-      <small id="atlasDockStatus">Standing by.</small>
-    </div>
-  </div>
-
-  <aside class="atlas-bay" id="atlasBay" aria-label="ATLAS companion bay" aria-hidden="true">
-    <header class="atlas-bay-head">
-      <div>
-        <strong>ATLAS <span>// ONBOARD UNIT 04</span></strong>
-        <small id="atlasScreenTag">01 / MISSION CONTROL</small>
-      </div>
-      <button class="btn ghost" id="atlasCloseBtn" type="button">CLOSE</button>
-    </header>
-
-    <div class="atlas-bay-stage">
-      <div class="atlas-bay-host" id="atlasBayHost"></div>
-      <i class="hud-corner tl"></i><i class="hud-corner tr"></i><i class="hud-corner bl"></i><i class="hud-corner br"></i>
-      <div class="atlas-hud-top">
-        <span>STATE <b id="atlasStateReadout">IDLE</b></span>
-        <span>HUM <b id="atlasHumourReadout">65%</b> · HON <b id="atlasHonestyReadout">90%</b></span>
-      </div>
-      <div class="atlas-hud-hint">DRAG TO ORBIT · TAP HEAD, EYES, BODY OR ANTENNA · DOUBLE-CLICK TO SPIN</div>
-      <div class="atlas-caption" id="atlasCaption" aria-live="polite">
-        <span class="atlas-caption-who" id="atlasCaptionWho">ATLAS</span>
-        <p id="atlasCaptionText">Standing by.</p>
-      </div>
-    </div>
-
-    <div class="atlas-commands">
-      <button class="atlas-cmd" data-q="Brief me on today." type="button"><b>01</b>BRIEF ME</button>
-      <button class="atlas-cmd" data-q="What should I focus on today?" type="button"><b>02</b>WHAT NEXT</button>
-      <button class="atlas-cmd" data-q="When are my exams?" type="button"><b>03</b>EXAMS</button>
-      <button class="atlas-cmd" data-q="How is my preparation going?" type="button"><b>04</b>READINESS</button>
-      <button class="atlas-cmd" data-q="Help me recover unfinished missions." type="button"><b>05</b>RECOVERY</button>
-      <button class="atlas-cmd" data-q="tell me a joke" type="button"><b>06</b>MORALE</button>
-    </div>
-
-    <div class="atlas-console">
-      <button class="atlas-mic" id="voiceCommand" type="button" aria-pressed="false" title="Voice command">
-        <span class="atlas-mic-ring" aria-hidden="true"></span><span>TALK</span>
-      </button>
-      <div class="atlas-dials">
-        <label><span>HUMOUR</span><input type="range" id="tarsHumourSlider" min="0" max="100" step="5" value="65"><b id="tarsHumourVal">65%</b></label>
-        <label><span>HONESTY</span><input type="range" id="tarsHonestySlider" min="0" max="100" step="5" value="90"><b id="tarsHonestyVal">90%</b></label>
-      </div>
-      <div class="atlas-toggles">
-        <button class="btn ghost" id="atlasVoiceOut" type="button" aria-pressed="true">VOICE ON</button>
-        <button class="btn ghost" id="atlasKeyboardToggle" type="button" aria-pressed="false" title="Type a command instead">⌨</button>
-      </div>
-    </div>
-    <div class="atlas-typeline hide" id="atlasTypeline">
-      <input class="input" id="chatInput" placeholder="Type a command, e.g. “take me to calendar”" autocomplete="off">
-      <button class="btn primary" id="sendChat" type="button">TRANSMIT</button>
-    </div>
-    <small class="atlas-voice-status" id="voiceStatus">VOICE STANDBY</small>
-  </aside>
 </div>
 
 <!-- ==================== FIRST-TIME PILOT IDENTIFICATION ==================== -->
-<div id="onboardOverlay" style="display:none;position:fixed;inset:0;z-index:25;background:#050608;overflow:auto">
+<div id="onboardOverlay" style="display:none;position:fixed;inset:0;z-index:25;background:#000;overflow:auto">
   <div class="shell">
     <header class="topbar">
       <div class="brand">
@@ -644,7 +581,7 @@
 </div>
 
   <div class="panel hide reader-sheet" id="pdfReaderPanel" role="dialog" aria-label="PDF reader">
-    <div class="section-head" style="padding-top:0">
+    <div class="section-head">
       <h3 id="pdfReaderTitle">PDF READER</h3>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <span class="pill" id="pdfReadingTimerBadge">PDF TIMER: 00:00</span>

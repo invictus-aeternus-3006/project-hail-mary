@@ -1,7 +1,8 @@
 /* =====================================================================
    HOME — the companion screen after the intro.
-   He stands centre stage under the black hole; the bar opens the app
-   as a glass sheet over him.
+   Pitch black, nothing else: he is the only light. Opening a topic moves
+   him aside and the screen opens beside him; the ask line and bar stay
+   with him so commands keep working.
    ===================================================================== */
 
 /* ATLAS is retired */
@@ -24,18 +25,7 @@
   width: 100%;
   height: 100%;
 }
-/* a soft spotlight under him so the gold reads against the starfield */
-.home::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 56%;
-  width: min(90vw, 980px);
-  height: 70vh;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0) 60%);
-  pointer-events: none;
-}
+.home { background: #000; }
 
 .home-hud {
   position: absolute;
@@ -120,19 +110,17 @@ body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 
 .home-ask {
   display: flex;
   align-items: center;
+  gap: 6px;
   width: min(560px, 100%);
-  padding: 5px 5px 5px 20px;
+  padding: 5px;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  backdrop-filter: blur(24px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 40px -18px rgba(0, 0, 0, 0.9);
+  background: #000;
+  border: 1px solid rgba(255, 220, 170, 0.16);
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 .home-ask:focus-within {
-  border-color: rgba(243, 180, 106, 0.55);
-  box-shadow: 0 0 0 4px rgba(243, 180, 106, 0.12), 0 16px 40px -18px rgba(0, 0, 0, 0.9);
+  border-color: rgba(255, 194, 122, 0.55);
+  box-shadow: 0 0 0 4px rgba(255, 194, 122, 0.1), 0 0 40px -10px rgba(255, 180, 100, 0.35);
 }
 .home-ask input {
   flex: 1;
@@ -144,8 +132,25 @@ body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 
   font: 500 14px var(--sans);
   padding: 9px 0;
 }
-.home-ask input::placeholder { color: #807c75; }
-.home-ask button {
+.home-ask input::placeholder { color: #6f6a62; }
+.home-mic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: #a8a196;
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s, box-shadow 0.3s;
+}
+.home-mic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.home-mic:hover { color: #ffe6c2; background: rgba(255, 220, 170, 0.07); }
+.home-mic[aria-pressed='true'] { color: #1a0f04; background: #ffc27a; box-shadow: 0 0 0 6px rgba(255, 194, 122, 0.18), 0 0 24px rgba(255, 190, 110, 0.7); animation: micPulse 1.2s ease-in-out infinite; }
+@keyframes micPulse { 50% { box-shadow: 0 0 0 10px rgba(255, 194, 122, 0.06), 0 0 30px rgba(255, 190, 110, 0.9); } }
+.home-ask button[type='submit'] {
   width: 36px;
   height: 36px;
   border-radius: 50%;
@@ -153,8 +158,7 @@ body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 
   cursor: pointer;
   color: #1d1206;
   font: 700 15px var(--sans);
-  background: linear-gradient(180deg, #ffd9a1, #e0974a);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  background: linear-gradient(180deg, #ffe0b0, #f3a95e);
 }
 
 .home-bar {
@@ -162,11 +166,8 @@ body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 
   gap: 4px;
   padding: 6px;
   border-radius: 22px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  backdrop-filter: blur(28px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 22px 50px -22px rgba(0, 0, 0, 0.95);
+  background: #000;
+  border: 1px solid rgba(255, 220, 170, 0.12);
 }
 .home-bar-btn {
   display: grid;
@@ -194,9 +195,11 @@ body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 
 .home-bar-btn:hover,
 .home-bar-btn:focus-visible {
   color: #fff3df;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 220, 170, 0.06);
   transform: translateY(-3px);
 }
+.home-bar-btn.on { color: #ffe6c2; background: rgba(255, 194, 122, 0.1); }
+.home-bar-btn.on svg { filter: drop-shadow(0 0 8px rgba(255, 200, 130, 0.8)); }
 .home-bar-btn:hover svg { filter: drop-shadow(0 0 8px rgba(255, 200, 130, 0.7)); }
 
 @media (max-width: 640px) {
@@ -207,27 +210,48 @@ body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 
   .home-hud { left: 18px; top: 18px; }
 }
 
-/* ---------------- the app opens as a sheet over him ---------------- */
-#app > .app-sheet {
-  display: none;
-}
+/* ---------------- the screen opens beside him ---------------- */
+:root { --sheet-w: min(880px, 64vw); }
+.home-stage { transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: 50% 50%; }
+.home-name,
+.home-caption,
+.home-dock { transition: left 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.4s ease; }
+
+#app > .app-sheet { display: none; }
 body.sheet-open #app > .app-sheet {
   display: block;
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
   z-index: 30;
+  width: var(--sheet-w);
   max-width: none;
   margin: 0;
   overflow-y: auto;
-  padding: 18px max(18px, calc((100vw - 1180px) / 2)) 80px;
-  background: rgba(4, 5, 8, 0.6);
-  -webkit-backdrop-filter: blur(26px) saturate(140%);
-  backdrop-filter: blur(26px) saturate(140%);
-  animation: sheetIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  padding: 22px clamp(22px, 3.4vw, 48px) 96px;
+  background: #000;
+  border-left: 1px solid rgba(255, 220, 170, 0.08);
+  animation: sheetIn 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-@keyframes sheetIn { from { opacity: 0; transform: translateY(28px); } }
-body.sheet-open .home-dock,
-body.sheet-open .home-caption { visibility: hidden; }
+@keyframes sheetIn { from { opacity: 0; transform: translateX(40px); } }
+
+@media (min-width: 981px) {
+  body.sheet-open .home-stage { transform: translateX(calc(var(--sheet-w) / -2)) scale(0.74); }
+  body.sheet-open .home-name,
+  body.sheet-open .home-caption,
+  body.sheet-open .home-dock { left: calc((100vw - var(--sheet-w)) / 2); }
+  body.sheet-open .home-caption { width: min(440px, calc(100vw - var(--sheet-w) - 40px)); font-size: 14px; }
+  body.sheet-open .home-dock { width: calc(100vw - var(--sheet-w) - 24px); }
+  body.sheet-open .home-bar-btn { min-width: 50px; padding: 10px 8px; }
+  body.sheet-open .home-bar-btn span { display: none; }
+  body.sheet-open .sheet-close { display: none; }
+}
+@media (max-width: 980px) {
+  body.sheet-open #app > .app-sheet { width: 100%; border-left: 0; }
+  body.sheet-open .home-dock,
+  body.sheet-open .home-caption { visibility: hidden; }
+}
 
 .sheet-close {
   position: sticky;
@@ -237,21 +261,20 @@ body.sheet-open .home-caption { visibility: hidden; }
   margin: 0 0 12px;
   padding: 9px 16px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(20, 22, 28, 0.7);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 220, 170, 0.18);
+  background: #000;
   color: #e9e5dc;
-  font: 700 11px var(--mono);
+  font: 600 10.5px var(--mono);
   letter-spacing: 0.2em;
   cursor: pointer;
 }
-.sheet-close:hover { border-color: rgba(243, 180, 106, 0.6); color: #fff; }
+.sheet-close:hover { border-color: rgba(255, 194, 122, 0.6); color: #fff; }
 
 /* the Spotify mini bar moves to the top on the home screen (the record player replaces it later) */
 body:not(.sheet-open) .np-bar { top: 18px; bottom: auto; }
 @media (prefers-reduced-motion: reduce) {
   body.sheet-open #app > .app-sheet { animation: none; }
+  .home-stage { transition: none; }
 }
 
 /* while he talks the caption takes the name plate's place */
@@ -259,7 +282,7 @@ body:not(.sheet-open) .np-bar { top: 18px; bottom: auto; }
 body.captioning .home-name { opacity: 0; }
 .home-caption { bottom: 150px; }
 
-/* the flare the stars burst out of (where the intro's black hole was) */
+/* the flare the stars burst out of (where the intro's black hole was): a moment, not a backdrop */
 .home-flare {
   position: absolute;
   left: 50%;
@@ -280,3 +303,27 @@ body.captioning .home-name { opacity: 0; }
   40% { opacity: 0.75; transform: translate(-50%, -50%) scale(0.8); }
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
 }
+
+/* undo: offered for 15 s after he changes your plan */
+.home-undo {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 194, 122, 0.45);
+  background: #000;
+  color: #ffe6c2;
+  font: 600 10px var(--mono);
+  letter-spacing: 0.2em;
+  cursor: pointer;
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.home-undo.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.home-undo:hover { background: rgba(255, 194, 122, 0.12); }
+body.can-undo .home-caption { bottom: 190px; }
+body.can-undo .home-name { bottom: 254px; }

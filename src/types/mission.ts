@@ -87,6 +87,8 @@ export interface MissionState {
   tarsHonesty?: number;
   /** Study material pinned to a calendar day (ISO date → material refs). */
   dayMaterials?: Record<string, string[]>;
+  /** Days reserved on the plan (ISO date → what they are blocked for). */
+  blocked?: Record<string, string>;
 }
 
 export interface LegacyStateV1 {

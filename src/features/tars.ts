@@ -1,6 +1,7 @@
 /**
- * ATLAS dialogue logic — every answer is derived from real local state.
- * (File name kept for compatibility with existing imports and tests.)
+ * The companion's spoken lines. Every answer is derived from real local state.
+ * Commands (block, add, open, play…) are parsed in commands.ts; this covers
+ * briefings and questions. (File name kept for existing imports and tests.)
  */
 import type { MissionState } from '../types/mission';
 import { formatDisplayDate, toIsoDate } from '../utils/dates';
@@ -49,10 +50,10 @@ export function buildReturningBriefing(state: MissionState, now: Date = new Date
 
   if (totalCount === 0 && state.exams.length === 0) {
     parts.push(
-      'Telemetry is currently clear: no exams or study objectives are logged yet. Open Calendar to plot your exam dates or Mission Log to add your first objective.'
+      'Your sky is empty: no exams or study objectives are logged yet. Tell me an exam date, like “my maths exam is on 22 dec”, or paste your study plan and I will block the days.'
     );
     if (humour >= 50) {
-      parts.push('I promise not to judge an empty flight plan — at least for the first five minutes.');
+      parts.push('I promise not to judge an empty plan. For the first five minutes.');
     }
     return parts.join(' ');
   }
@@ -69,7 +70,7 @@ export function buildReturningBriefing(state: MissionState, now: Date = new Date
       `Today's plan has ${todayPending.length} pending objective${todayPending.length === 1 ? '' : 's'} (${todayTasks.length - todayPending.length} cleared).`
     );
   } else if (todayTasks.length > 0) {
-    parts.push(`All ${todayTasks.length} objective${todayTasks.length === 1 ? '' : 's'} for today are cleared.`);
+    parts.push(todayTasks.length === 1 ? "Today's objective is cleared." : `All ${todayTasks.length} objectives for today are cleared.`);
   } else {
     parts.push('No objectives are scheduled specifically for today.');
   }
@@ -103,23 +104,23 @@ export function buildScreenStatus(
   switch (screen) {
     case 'control':
       if (totalTasks === 0 && upcomingExams === 0) {
-        return 'Mission Control is online. Add an exam or objective to begin tracking.';
+        return 'Nothing on today yet. Tell me what to add, or start the timer.';
       }
-      return `Mission Control ready: ${todayPending} pending today, ${upcomingExams} upcoming exam${upcomingExams === 1 ? '' : 's'}.`;
+      return `${todayPending} pending today, ${upcomingExams} upcoming exam${upcomingExams === 1 ? '' : 's'}.`;
     case 'calendar':
       return upcomingExams > 0
-        ? `${upcomingExams} upcoming exam milestone${upcomingExams === 1 ? '' : 's'} plotted on the mission calendar.`
-        : 'Calendar ready. Select any date to schedule an exam or review tasks.';
+        ? `${upcomingExams} upcoming exam milestone${upcomingExams === 1 ? '' : 's'} on your plan. Tell me which days to block.`
+        : 'Pick a day to add an exam, or tell me which dates to block.';
     case 'archive':
-      return 'Mission Archive bay open. Upload study files locally or open PDFs with dedicated reading telemetry.';
+      return 'Your study files. Say “open” and a file name and I will find it for you.';
     case 'log':
       return totalTasks > 0
-        ? `Mission Log active: ${doneTasks} of ${totalTasks} objectives cleared.`
-        : 'Mission Log active. No study objectives recorded yet.';
+        ? `${doneTasks} of ${totalTasks} objectives cleared.`
+        : 'No objectives recorded yet, so there is nothing to measure.';
     case 'music':
-      return 'Audio deck standing by. Local tracks play offline; Spotify launches externally.';
+      return 'Tell me what to play. Local tracks play offline; Spotify plays on your account.';
     case 'systems':
-      return 'Systems & Sync bay ready. Local IndexedDB vault, backups, and device pairing controls available.';
+      return 'Profile, backups, and my humour and honesty dials.';
   }
 }
 
@@ -152,7 +153,7 @@ export function answerTarsQuery(
   }
 
   if (q.includes('humour') || q.includes('humor')) {
-    return `Humour setting is currently at ${humour}%, honesty at ${honesty}%. Adjust either dial in my bay whenever you want less sarcasm and more telemetry.`;
+    return `Humour is at ${humour}%, honesty at ${honesty}%. Both dials are in Systems if you want less sarcasm.`;
   }
 
   if (q.includes('today') || q.includes('focus') || q.includes('brief')) {
@@ -169,11 +170,11 @@ export function answerTarsQuery(
       return `Nothing new is scheduled for today, but ${overdue.length} earlier objective(s) are still pending. Clearing "${overdue[0].title}" is the logical next step.`;
     }
     return total > 0
-      ? 'Today’s scheduled objectives are clear. You can review Mission Log or upload revision material in Mission Archive.'
-      : 'No objectives are logged yet. Add a task in Mission Log or schedule an exam in Calendar to build today’s brief.';
+      ? 'Today’s objectives are clear. Pick something from Progress, or tell me what to add.'
+      : 'No objectives are logged yet. Tell me one, like “add revise Laplace tomorrow”.';
   }
 
-  if (q.includes('ready') || q.includes('readiness') || q.includes('progress') || q.includes('status')) {
+  if (/\b(?:ready|readiness|progress|status|preparation|prep|how am i doing|how'?s it going|on track)\b/.test(q)) {
     if (total === 0 && upcomingExams.length === 0) {
       return 'Readiness cannot be calculated yet — no exams or objectives are stored locally.';
     }
@@ -192,12 +193,12 @@ export function answerTarsQuery(
     if (overdue.length === 0) {
       return 'Zero overdue objectives on record. Trajectory is clean.';
     }
-    return `Recovery plan: ${overdue.length} overdue objective(s) detected, starting with "${overdue[0].title}". Clear one short block first, or reschedule remaining items in Mission Log.`;
+    return `Recovery plan: ${overdue.length} overdue objective(s), starting with "${overdue[0].title}". Clear one short block first, or reschedule the rest in Progress.`;
   }
 
   if (q.includes('exam') || q.includes('calendar') || q.includes('schedule')) {
     if (upcomingExams.length === 0) {
-      return 'No upcoming exams are currently saved in Calendar.';
+      return 'No upcoming exams are saved yet. Tell me one, like “my DSP exam is on 22 dec”.';
     }
     return upcomingExams
       .slice(0, 4)
@@ -205,5 +206,5 @@ export function answerTarsQuery(
       .join(' | ');
   }
 
-  return `${buildReturningBriefing(state, now)} Ask about today's focus, readiness, exams, or overdue recovery.`;
+  return `I didn't catch a command in that. ${buildReturningBriefing(state, now)} Say help to hear what I understand.`;
 }

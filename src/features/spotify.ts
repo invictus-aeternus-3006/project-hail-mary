@@ -228,6 +228,32 @@ export async function fetchNowPlaying(): Promise<NowPlaying | null | 'offline'> 
   };
 }
 
+export interface PlayResult {
+  result: ControlResult | 'notfound';
+  title?: string;
+  artist?: string;
+}
+
+/** Find a song by name and start it on the active Spotify device (Premium + an open Spotify app required). */
+export async function playSearch(query: string): Promise<PlayResult> {
+  const res = await api(`/search?type=track&limit=1&q=${encodeURIComponent(query)}`);
+  if (!res || !res.ok) return { result: 'error' };
+  const j = (await res.json()) as { tracks?: { items: Array<{ uri: string; name: string; artists: Array<{ name: string }> }> } };
+  const track = j.tracks?.items?.[0];
+  if (!track) return { result: 'notfound' };
+  const info = { title: track.name, artist: track.artists.map((a) => a.name).join(', ') };
+  const play = await api('/me/player/play', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uris: [track.uri] }),
+  });
+  if (!play) return { result: 'error', ...info };
+  if (play.ok || play.status === 204) return { result: 'ok', ...info };
+  if (play.status === 403) return { result: 'premium', ...info };
+  if (play.status === 404) return { result: 'nodevice', ...info };
+  return { result: 'error', ...info };
+}
+
 export async function control(action: 'play' | 'pause' | 'next' | 'previous'): Promise<ControlResult> {
   const method = action === 'play' || action === 'pause' ? 'PUT' : 'POST';
   const res = await api(`/me/player/${action}`, { method });

@@ -1,7 +1,6 @@
 import './styles/fonts.css';
-import './styles/main.css';
-import './styles/restyle.css';
-import './styles/glass.css';
+import './styles/intro.css';
+import './styles/app.css';
 import './styles/home.css';
 
 import {
@@ -18,15 +17,14 @@ import { formatBytes, getStorageQuotaInfo, requestPersistentStorage } from './st
 import { registerServiceWorker } from './pwa/registerSw';
 import { prefersReducedMotion, runParticleBurstSequence } from './features/particleSequence';
 import { mountGargantuaIntro, type GargantuaController } from './features/gargantuaIntro';
-import { mountStarfield, type StarfieldController } from './features/starfield';
 import {
   answerTarsQuery,
   buildReturningBriefing,
   buildScreenStatus,
-  detectNavigation,
   type ScreenId,
 } from './features/tars';
-import { createStarFigure, type FigureController, type FigureState } from './features/starFigure';
+import { createStarFigure, type FigureController, type FigureState, type FigureTopic } from './features/starFigure';
+import { HELP_LINES, parseCommand, rankMatches, type Command } from './features/commands';
 import {
   ensurePermission,
   entriesFromFileList,
@@ -52,6 +50,7 @@ import {
   isConnected as isSpotifyConnected,
   needsLoopbackSwitch,
   redirectUri as spotifyRedirectUri,
+  playSearch as spotifyPlaySearch,
   setClientId as setSpotifyClientId,
   type NowPlaying,
 } from './features/spotify';
@@ -180,7 +179,6 @@ async function bootstrap(): Promise<void> {
   const prefs = loadPreferences();
 
   let gargantuaCtrl: GargantuaController | null = null;
-  let spacecraftCtrl: StarfieldController | null = null;
   let atlas: FigureController | null = null;
   /** Placeholder until the user picks a name; change it here (later: in Settings). */
   const COMPANION_NAME = 'COMPANION';
@@ -321,14 +319,7 @@ async function bootstrap(): Promise<void> {
     const appEl = $('app');
     if (appEl) appEl.style.display = 'block';
 
-    // Mount shared spacecraft background once
-    const bgCanvas = $('spacecraftCanvas') as HTMLCanvasElement | null;
-    if (bgCanvas && !spacecraftCtrl) {
-      // Same ray-traced black hole, distant and dimmed, behind every station
-      spacecraftCtrl = mountStarfield(bgCanvas, reduced);
-    }
-
-    // The companion: stars stream out of the black hole and form him
+    // The companion: stars stream out of a flare where the intro's black hole was and form him
     initAtlas();
     atlas?.burst(reduced ? 0 : 450);
     if (!reduced) {
@@ -395,7 +386,7 @@ async function bootstrap(): Promise<void> {
     atlas?.setState('briefing', 2600);
     window.setTimeout(() => {
       atlasSay(
-        `Hello, ${state.profile?.name ?? 'pilot'}. I was asleep in the dark until you arrived. Everything I learn about your mission stays on this device. Move closer and I wake up; tap the bar below to open anything.`
+        `Hello, ${state.profile?.name ?? 'pilot'}. I was asleep in the dark until you arrived. Tell me what to do in the line under me: block dates, add tasks, open a file, play a song. Say help to hear everything I understand. Nothing leaves this device.`
       );
     }, reduced ? 0 : 3600);
   }
@@ -668,18 +659,319 @@ async function bootstrap(): Promise<void> {
     if (show) ($('chatInput') as HTMLInputElement | null)?.focus();
   });
 
+  // ==================== COMMANDS: tell him, he does it ====================
+  const TOPIC_NAME: Record<ScreenId, string> = {
+    control: 'Today',
+    calendar: 'Plan',
+    archive: 'Files',
+    log: 'Progress',
+    music: 'Music',
+    systems: 'Systems',
+  };
+
+  /** Play a topic's animation for a moment, then go back to whatever is open. */
+  let performTimer = 0;
+  function perform(topic: FigureTopic, ms = 4600): void {
+    window.clearTimeout(performTimer);
+    atlas?.setTopic(topic);
+    performTimer = window.setTimeout(() => atlas?.setTopic(sheetPage), ms);
+  }
+
+  // ---- undo: a snapshot of what commands can change, taken before each change
+  interface Snapshot {
+    label: string;
+    tasks: MissionTask[];
+    exams: Exam[];
+    blocked: Record<string, string>;
+  }
+  const undoStack: Snapshot[] = [];
+  let undoHide = 0;
+  function remember(label: string): void {
+    undoStack.push({
+      label,
+      tasks: JSON.parse(JSON.stringify(state.tasks)) as MissionTask[],
+      exams: JSON.parse(JSON.stringify(state.exams)) as Exam[],
+      blocked: { ...(state.blocked ?? {}) },
+    });
+    if (undoStack.length > 20) undoStack.shift();
+    const btn = $('homeUndo');
+    if (btn) {
+      btn.textContent = `UNDO · ${label.toUpperCase()}`;
+      btn.classList.add('show');
+      document.body.classList.add('can-undo');
+      window.clearTimeout(undoHide);
+      undoHide = window.setTimeout(() => {
+        btn.classList.remove('show');
+        document.body.classList.remove('can-undo');
+      }, 15000);
+    }
+  }
+  function undoLast(): string {
+    const snap = undoStack.pop();
+    $('homeUndo')?.classList.remove('show');
+    document.body.classList.remove('can-undo');
+    if (!snap) return 'There is nothing of mine to undo.';
+    state.tasks = snap.tasks;
+    state.exams = snap.exams;
+    state.blocked = snap.blocked;
+    void save();
+    return `Undone: ${snap.label}.`;
+  }
+  $('homeUndo')?.addEventListener('click', () => {
+    perform('calendar', 2400);
+    atlasSay(undoLast());
+  });
+
+  const shortDate = (d: string) => {
+    const x = parseIsoDate(d);
+    return `${x.toLocaleDateString('en-IN', { weekday: 'short' })} ${x.getDate()} ${x.toLocaleDateString('en-IN', { month: 'short' })}`;
+  };
+  /** "Sun 20 Dec", "Sun 20 Dec – Thu 24 Dec", "3 days (…)" */
+  function describeDays(dates: string[]): string {
+    if (dates.length === 1) return shortDate(dates[0]);
+    const contiguous = dates.every((d, i) => i === 0 || addDaysIso(dates[i - 1], 1) === d);
+    if (contiguous) return `${shortDate(dates[0])} to ${shortDate(dates[dates.length - 1])}`;
+    const all = dates.map(shortDate);
+    return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0];
+  }
+  function addDaysIso(d: string, n: number): string {
+    const x = parseIsoDate(d);
+    x.setDate(x.getDate() + n);
+    return toIsoDate(x);
+  }
+
+  function openSpotifySearch(q: string): void {
+    const a = document.createElement('a');
+    a.href = `spotify:search:${encodeURIComponent(q)}`;
+    a.click();
+  }
+
+  /** Carry out a command; returns what he says. */
+  async function runCommand(c: Command, said: string): Promise<string> {
+    const today = toIsoDate(now);
+    switch (c.kind) {
+      case 'nav': {
+        if (!c.page) {
+          closeSheet();
+          return 'Back with you.';
+        }
+        openSheet(c.page);
+        return `${TOPIC_NAME[c.page]}. ${buildScreenStatus(c.page, state, new Date())}`;
+      }
+      case 'block': {
+        remember(`block ${c.dates.length} day${c.dates.length === 1 ? '' : 's'}`);
+        state.blocked = { ...(state.blocked ?? {}) };
+        for (const d of c.dates) state.blocked[d] = c.label;
+        selectedDate = c.dates[0];
+        await save();
+        openSheet('calendar');
+        const exams = state.exams.filter((e) => c.dates.includes(e.date));
+        return `Blocked ${describeDays(c.dates)} for ${c.label}.${
+          exams.length ? ` Heads up: ${exams.map((e) => e.name).join(' and ')} falls inside that block.` : ''
+        }`;
+      }
+      case 'unblock': {
+        const had = c.dates.filter((d) => state.blocked?.[d]);
+        if (!had.length) return `${describeDays(c.dates)} ${c.dates.length === 1 ? 'was not' : 'were not'} blocked.`;
+        remember(`unblock ${had.length} day${had.length === 1 ? '' : 's'}`);
+        const next = { ...(state.blocked ?? {}) };
+        for (const d of had) delete next[d];
+        state.blocked = next;
+        await save();
+        openSheet('calendar');
+        return `Freed ${describeDays(had)}.`;
+      }
+      case 'plan': {
+        remember(`study plan (${c.items.length} items)`);
+        state.blocked = { ...(state.blocked ?? {}) };
+        for (const it of c.items) {
+          state.tasks.push({
+            id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            title: it.title,
+            subject: 'Study plan',
+            date: it.date,
+            stage: 'Custom',
+            mins: 60,
+            done: false,
+            generated: false,
+            updatedAt: new Date().toISOString(),
+          });
+          if (!state.blocked[it.date]) state.blocked[it.date] = it.title;
+        }
+        const dates = [...new Set(c.items.map((i) => i.date))].sort();
+        selectedDate = dates[0];
+        await save();
+        openSheet('calendar');
+        return `Your plan is on the calendar: ${c.items.length} objectives across ${describeDays(dates)}, and those days are blocked for study.`;
+      }
+      case 'addTask': {
+        remember(`add “${c.title}”`);
+        state.tasks.push({
+          id: `task-${Date.now()}`,
+          title: c.title,
+          subject: 'General',
+          date: c.date,
+          stage: 'Custom',
+          mins: c.mins,
+          done: false,
+          generated: false,
+          updatedAt: new Date().toISOString(),
+        });
+        await save();
+        perform(c.date === today ? 'control' : 'calendar');
+        return `Added “${c.title}” for ${c.date === today ? 'today' : shortDate(c.date)}, ${c.mins} minutes.`;
+      }
+      case 'exam': {
+        remember(`exam ${c.name}`);
+        const replaced = state.exams.find((e) => e.date === c.date);
+        state.exams = state.exams.filter((e) => e.date !== c.date);
+        state.exams.push({ date: c.date, name: c.name, course: state.profile?.branch ?? '', time: c.time });
+        await save();
+        perform('calendar');
+        const days = Math.round((parseIsoDate(c.date).getTime() - parseIsoDate(today).getTime()) / 86400000);
+        return `${c.name} exam saved for ${shortDate(c.date)}${c.time ? ` at ${c.time}` : ''}. That is ${
+          days <= 0 ? 'today' : `${days} day${days === 1 ? '' : 's'} away`
+        }.${replaced ? ` It replaces ${replaced.name} on that date.` : ''}`;
+      }
+      case 'open': {
+        perform('archive');
+        const items = pickerItems();
+        if (!items.length) {
+          return vaultNeedsReconnect
+            ? 'Your study folder needs one click to reconnect first. It is in Files.'
+            : 'I have no files to search yet. Link your study folder in Files and I can open anything in it.';
+        }
+        const hits = rankMatches(c.query, items, (i) => `${i.name} ${i.where}`);
+        if (!hits.length) return `I couldn't find anything called “${c.query}” in your files.`;
+        void openMaterial(hits[0].ref);
+        return `Opening ${hits[0].name}.${hits.length > 1 ? ` I also found ${hits.length - 1} other match${hits.length === 2 ? '' : 'es'}.` : ''}`;
+      }
+      case 'play': {
+        perform('music');
+        const local = rankMatches(c.query, audioQueue, (t) => t.name);
+        if (local.length) {
+          playTrackAt(audioQueue.indexOf(local[0]));
+          return `Playing ${local[0].name} from your local files.`;
+        }
+        if (!isSpotifyConnected()) {
+          openSpotifySearch(c.query);
+          return `Spotify isn't linked here, so I can't start songs myself. I opened Spotify's search for “${c.query}”.`;
+        }
+        const res = await spotifyPlaySearch(c.query);
+        window.setTimeout(() => void pollSpotify(), 900);
+        if (res.result === 'ok') return `Playing ${res.title} by ${res.artist}.`;
+        if (res.result === 'notfound') return `Spotify has nothing matching “${c.query}”.`;
+        openSpotifySearch(c.query);
+        if (res.result === 'premium') return `Spotify only lets Premium accounts start songs from other apps. I opened ${res.title ?? 'the search'} in Spotify; press play there.`;
+        if (res.result === 'nodevice') return 'Spotify needs to be open on one of your devices first. I opened it; ask me again once it is running.';
+        return 'Spotify did not answer. I opened its search instead.';
+      }
+      case 'noise':
+        perform('music');
+        return `The record player with ${c.color === 'rain' ? 'rain' : `${c.color} noise`} is the next thing being built. It isn't playing yet, and I won't pretend it is.`;
+      case 'media': {
+        perform('music', 2600);
+        const localLoaded = audioIndex >= 0 && !!audioEl.src;
+        if (localLoaded && (!isSpotifyConnected() || !audioEl.paused || c.action === 'resume')) {
+          if (c.action === 'pause') audioEl.pause();
+          else if (c.action === 'resume') void audioEl.play();
+          else playTrackAt((audioIndex + (c.action === 'next' ? 1 : -1) + audioQueue.length) % audioQueue.length);
+          return c.action === 'pause' ? 'Paused.' : c.action === 'resume' ? 'Resuming.' : `Now: ${audioQueue[audioIndex]?.name ?? 'next track'}.`;
+        }
+        if (isSpotifyConnected()) {
+          await spotifyAction(c.action === 'resume' ? 'play' : c.action);
+          return c.action === 'pause' ? 'Pausing Spotify.' : c.action === 'resume' ? 'Resuming Spotify.' : 'Skipping.';
+        }
+        return 'Nothing is playing that I can control. Load local audio in Music or link Spotify.';
+      }
+      case 'timerStart': {
+        perform('control');
+        const subj = $('timerSubject') as HTMLInputElement | null;
+        if (subj && c.subject) subj.value = c.subject;
+        const start = $('timerStartBtn') as HTMLButtonElement | null;
+        if (start && !start.disabled) start.click();
+        window.clearTimeout(timerGoal);
+        if (c.mins) {
+          timerGoal = window.setTimeout(() => {
+            perform('control');
+            atlasSay(`${c.mins} minutes${c.subject ? ` of ${c.subject}` : ''} done. Save the session, or keep going.`);
+          }, c.mins * 60000);
+        }
+        return `Timer running${c.subject ? ` for ${c.subject}` : ''}.${c.mins ? ` I'll tell you when ${c.mins} minutes are up.` : ''}`;
+      }
+      case 'timerPause': {
+        const b = $('timerPauseBtn') as HTMLButtonElement | null;
+        if (!b || b.disabled) return 'The timer is not running.';
+        b.click();
+        perform('control', 2400);
+        return 'Timer paused.';
+      }
+      case 'timerStop': {
+        const b = $('timerStopBtn') as HTMLButtonElement | null;
+        if (!b || b.disabled) return 'There is no timed session to save.';
+        window.clearTimeout(timerGoal);
+        b.click();
+        perform('log');
+        return 'Session saved to your progress.';
+      }
+      case 'done': {
+        const pending = state.tasks.filter((t) => !t.done);
+        const hits = rankMatches(c.query, pending, (t) => `${t.title} ${t.subject}`);
+        if (!hits.length) return `No pending objective matches “${c.query}”.`;
+        remember(`complete “${hits[0].title}”`);
+        hits[0].done = true;
+        hits[0].updatedAt = new Date().toISOString();
+        await save();
+        perform('log');
+        const left = state.tasks.filter((t) => !t.done).length;
+        return `Marked “${hits[0].title}” done. ${left ? `${left} to go.` : 'That was the last one.'}`;
+      }
+      case 'due': {
+        perform('calendar');
+        const inRange = (d: string) => d >= c.from && d <= c.to;
+        const tasks = state.tasks.filter((t) => !t.done && inRange(t.date)).sort((a, b) => a.date.localeCompare(b.date));
+        const exams = state.exams.filter((e) => inRange(e.date));
+        const blocked = Object.entries(state.blocked ?? {}).filter(([d]) => inRange(d));
+        const when = c.from === c.to ? (c.from === today ? 'today' : `on ${shortDate(c.from)}`) : `from ${shortDate(c.from)} to ${shortDate(c.to)}`;
+        if (!tasks.length && !exams.length && !blocked.length) return `Nothing is due ${when}.`;
+        const parts: string[] = [];
+        if (exams.length) parts.push(`Exams: ${exams.map((e) => `${e.name} ${shortDate(e.date)}`).join(', ')}.`);
+        if (tasks.length) {
+          parts.push(
+            `${tasks.length} objective${tasks.length === 1 ? '' : 's'}: ${tasks
+              .slice(0, 4)
+              .map((t) => (c.from === c.to ? t.title : `${t.title} (${shortDate(t.date)})`))
+              .join('; ')}${tasks.length > 4 ? '…' : ''}.`
+          );
+        }
+        if (blocked.length) parts.push(`${blocked.length} blocked day${blocked.length === 1 ? '' : 's'}.`);
+        return `Due ${when}: ${parts.join(' ')}`;
+      }
+      case 'undo':
+        perform('calendar', 2400);
+        return undoLast();
+      case 'help':
+        return `Here's what I understand. ${HELP_LINES.join(' ')}`;
+      case 'chat':
+        return answerTarsQuery(said, state, new Date());
+    }
+  }
+
+  let timerGoal = 0;
   function handleTarsQuery(q: string): void {
     const trimmed = q.trim();
     if (!trimmed) return;
-    const nav = detectNavigation(trimmed);
-    if (nav) {
-      openSheet(nav);
-      atlasSay(`Course set: ${SCREEN_LABELS[nav]}. ${buildScreenStatus(nav, state, new Date())}`, trimmed);
-      return;
-    }
-    atlas?.setState('listening', 600);
-    const reply = answerTarsQuery(trimmed, state, new Date());
-    window.setTimeout(() => atlasSay(reply, trimmed), reduced ? 0 : 480);
+    const c = parseCommand(trimmed, new Date());
+    if (!c) return;
+    atlas?.setState('listening', 650);
+    window.setTimeout(
+      () => {
+        void runCommand(c, trimmed)
+          .then((reply) => atlasSay(reply, trimmed.split('\n')[0]))
+          .catch(() => atlasSay('Something went wrong on my side. Nothing was changed.'));
+      },
+      reduced ? 0 : 520
+    );
   }
 
   $('sendChat')?.addEventListener('click', () => {
@@ -768,9 +1060,6 @@ async function bootstrap(): Promise<void> {
 
   function showPage(name: ScreenId): void {
     currentScreen = name;
-    document.querySelectorAll('.nav button').forEach((b) => {
-      b.classList.toggle('active', (b as HTMLElement).dataset.page === name);
-    });
     document.querySelectorAll('.page').forEach((p) => {
       p.classList.toggle('active', p.id === `page-${name}`);
     });
@@ -778,17 +1067,18 @@ async function bootstrap(): Promise<void> {
     if (document.body.classList.contains('sheet-open')) {
       sheetPage = name;
       atlas?.setTopic(name);
+      markBar(name);
     }
     atlas?.setState('moving', 1100);
     updateTarsScreenContext();
   }
 
-  document.querySelectorAll<HTMLButtonElement>('.nav button').forEach((b) => {
-    b.addEventListener('click', () => {
-      const page = b.dataset.page as ScreenId | undefined;
-      if (page) showPage(page);
+  /** Light up the bar button of the topic that is open (null = none). */
+  function markBar(page: ScreenId | null): void {
+    document.querySelectorAll<HTMLElement>('#homeBar [data-open]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.open === page);
     });
-  });
+  }
 
   $('quickAddTask')?.addEventListener('click', openTaskModal);
 
@@ -798,6 +1088,7 @@ async function bootstrap(): Promise<void> {
     showPage(page);
     sheetPage = page;
     atlas?.setTopic(page);
+    markBar(page);
     document.body.classList.add('sheet-open');
     const sheet = $('appSheet');
     if (sheet) sheet.scrollTop = 0;
@@ -806,6 +1097,7 @@ async function bootstrap(): Promise<void> {
     document.body.classList.remove('sheet-open');
     sheetPage = null;
     atlas?.setTopic(null);
+    markBar(null);
   }
   let topicHoverTimer = 0;
   document.querySelectorAll<HTMLButtonElement>('#homeBar [data-open]').forEach((b) => {
@@ -843,6 +1135,15 @@ async function bootstrap(): Promise<void> {
     const inp = $('homeAsk') as HTMLInputElement | null;
     if (!inp || !inp.value.trim()) return;
     handleTarsQuery(inp.value);
+    inp.value = '';
+  });
+  // a pasted study plan keeps its lines (a one-line input would flatten them)
+  $('homeAsk')?.addEventListener('paste', (e: ClipboardEvent) => {
+    const text = e.clipboardData?.getData('text') ?? '';
+    if (!/\n/.test(text.trim())) return;
+    e.preventDefault();
+    const inp = e.currentTarget as HTMLInputElement;
+    handleTarsQuery(`${inp.value}\n${text}`);
     inp.value = '';
   });
 
@@ -1010,12 +1311,13 @@ async function bootstrap(): Promise<void> {
       if (exam) dots.push('<i class="dot exam" title="Exam"></i>');
       if (pending) dots.push('<i class="dot pending" title="Pending"></i>');
       if (doneCount) dots.push('<i class="dot done" title="Done"></i>');
-      return `<button type="button" class="day-tile${isSelected ? ' selected' : ''}${exam ? ' has-exam' : ''}${
+      const blockedFor = state.blocked?.[iso];
+      return `<button type="button" class="day-tile${isSelected ? ' selected' : ''}${exam ? ' has-exam' : ''}${blockedFor ? ' is-blocked' : ''}${
         iso === today ? ' is-today' : ''
       }" data-date="${iso}">
           <span class="day-wd">${iso === today ? 'TODAY' : fmt(iso, { weekday: 'short' }).toUpperCase()}</span>
           <span class="day-num">${fmt(iso, { day: 'numeric' })}</span>
-          <span class="day-note">${exam ? escHtml(exam.name) : dayTasks.length ? `${dayTasks.length} task${dayTasks.length === 1 ? '' : 's'}` : ''}</span>
+          <span class="day-note">${exam ? escHtml(exam.name) : blockedFor ? escHtml(blockedFor) : dayTasks.length ? `${dayTasks.length} task${dayTasks.length === 1 ? '' : 's'}` : ''}</span>
           <span class="day-dots">${dots.join('')}</span>
         </button>`;
     });
@@ -1387,24 +1689,14 @@ async function bootstrap(): Promise<void> {
   let vaultScanning = false;
   const DOSSIER_HUES = ['#f4b86c', '#8fe3ff', '#b9a0ff', '#ff9fb8', '#8ff0c6', '#ffd66e', '#9fb8ff', '#ffb38f'];
 
-  function dossierIcon(hue: string, uid: string): string {
-    return `<svg class="dossier-svg" viewBox="0 0 72 56" aria-hidden="true">
-      <defs>
-        <linearGradient id="dg-${uid}" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="${hue}" stop-opacity=".95"/>
-          <stop offset="1" stop-color="${hue}" stop-opacity=".35"/>
-        </linearGradient>
-        <linearGradient id="ds-${uid}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
-          <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      <path d="M6 10a4 4 0 0 1 4-4h16l6 6h30a4 4 0 0 1 4 4v4H6z" fill="${hue}" opacity=".45"/>
-      <rect x="4" y="16" width="64" height="36" rx="6" fill="url(#dg-${uid})"/>
-      <rect x="4" y="16" width="64" height="36" rx="6" fill="url(#ds-${uid})"/>
-      <ellipse cx="36" cy="34" rx="18" ry="6" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.2" transform="rotate(-14 36 34)"/>
-      <circle cx="36" cy="34" r="5" fill="#fff" fill-opacity=".9"/>
-      <circle cx="52" cy="29" r="1.8" fill="#fff"/>
+  /** A line-drawn stack of pages, the same image he plays for Files. */
+  function dossierIcon(_hue: string, _uid: string): string {
+    return `<svg class="dossier-svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
+      <path d="M15 9h17l7 7v25H15z" opacity=".35" transform="rotate(8 27 25)"/>
+      <path d="M12 8h17l7 7v25H12z" opacity=".6" transform="rotate(3 24 24)"/>
+      <path d="M9 7h17l7 7v27H9z" fill="#000"/>
+      <path d="M26 7v7h7"/>
+      <path d="M14 20h14M14 25h14M14 30h10M14 35h12" stroke-linecap="round" opacity=".75"/>
     </svg>`;
   }
 
@@ -1897,7 +2189,8 @@ async function bootstrap(): Promise<void> {
       title.textContent = parseIsoDate(date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
     }
     const kicker = $('dayPackKicker');
-    if (kicker) kicker.textContent = date === today ? "TODAY'S PACK" : 'DAY PACK';
+    const blockedFor = state.blocked?.[date];
+    if (kicker) kicker.textContent = `${date === today ? "TODAY'S PACK" : 'DAY PACK'}${blockedFor ? ` · BLOCKED FOR ${blockedFor.toUpperCase()}` : ''}`;
 
     const dayRefs = state.dayMaterials?.[date] ?? [];
     const dayHost = $('dayPackDay');
@@ -2089,26 +2382,6 @@ async function bootstrap(): Promise<void> {
   else if (spotifyLoginResult) showToast(spotifyLoginResult);
   void pollSpotify();
   void restoreVault();
-
-  // Liquid glass: the light on each surface follows the cursor
-  if (!reduced) {
-    let glassRaf = 0;
-    document.addEventListener(
-      'pointermove',
-      (ev) => {
-        if (glassRaf) return;
-        glassRaf = requestAnimationFrame(() => {
-          glassRaf = 0;
-          const el = (ev.target as Element | null)?.closest?.('.panel, .topbar, .dossier, .day-tile') as HTMLElement | null;
-          if (!el) return;
-          const r = el.getBoundingClientRect();
-          el.style.setProperty('--mx', `${ev.clientX - r.left}px`);
-          el.style.setProperty('--my', `${ev.clientY - r.top}px`);
-        });
-      },
-      { passive: true }
-    );
-  }
 
   // ==================== MISSION LOG & TASKS ====================
   function openTaskModal(): void {
