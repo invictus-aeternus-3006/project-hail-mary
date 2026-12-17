@@ -38,7 +38,7 @@ export interface FigureController {
   destroy: () => void;
 }
 
-const COUNTS = { surface: 46000, eye: 300 };
+const COUNTS = { surface: 56000, eye: 300 };
 
 /* ------------------------------ the sculpture ------------------------------ */
 // One smooth signed-distance surface: head (cranium + tapered jaw, brow, eye sockets, nose, chin),
@@ -90,18 +90,18 @@ function figureSdf(x: number, y: number, z: number, detail = true): number {
   );
   head = smin(head, sdEllipsoid(x, y, z, 0, 0.695, 0.215, 0.08, 0.06, 0.06), 0.05); // chin
   if (detail) {
-    head = smin(head, sdEllipsoid(x, y, z, 0, 1.065, 0.35, 0.27, 0.05, 0.07), 0.05); // brow ridge
     head = smin(head, sdEllipsoid(x, y, z, 0, 0.885, 0.37, 0.045, 0.1, 0.062), 0.035); // nose
     // shallow eye sockets
-    head = smax(head, -sdEllipsoid(x, y, z, EYE_X, EYE_Y, 0.4, 0.085, 0.042, 0.06), 0.04);
-    head = smax(head, -sdEllipsoid(x, y, z, -EYE_X, EYE_Y, 0.4, 0.085, 0.042, 0.06), 0.04);
+    head = smax(head, -sdEllipsoid(x, y, z, EYE_X, EYE_Y, 0.39, 0.08, 0.035, 0.045), 0.05);
+    head = smax(head, -sdEllipsoid(x, y, z, -EYE_X, EYE_Y, 0.39, 0.08, 0.035, 0.045), 0.05);
   }
 
-  const neck = sdCapsule(x, y, z, 0, 0.3, -0.035, 0, 0.84, -0.02, 0.128);
-  const shoulders = sdCapsule(x, y, z, -0.66, 0.1, -0.03, 0.66, 0.1, -0.03, 0.235);
-  const chest = sdRoundBox(x, y, z, 0, -0.6, -0.03, 0.66, 0.62, 0.15, 0.16);
-  const body = smin(shoulders, chest, 0.2);
-  return smin(smin(head, neck, 0.09), body, 0.34);
+  const neck = sdCapsule(x, y, z, 0, 0.3, -0.035, 0, 0.84, -0.02, 0.132);
+  const shoulders = sdCapsule(x, y, z, -0.9, 0.12, -0.03, 0.9, 0.12, -0.03, 0.26);
+  const chest = sdRoundBox(x, y, z, 0, -0.62, -0.02, 0.9, 0.66, 0.2, 0.2);
+  const pecs = sdEllipsoid(x, y, z, 0, -0.08, 0.06, 0.78, 0.36, 0.26);
+  const body = smin(smin(shoulders, chest, 0.24), pecs, 0.2);
+  return smin(smin(head, neck, 0.09), body, 0.3);
 }
 
 function sdfNormal(x: number, y: number, z: number, out: THREE.Vector3, detail = true): THREE.Vector3 {
@@ -129,7 +129,7 @@ function project(p: THREE.Vector3, n: THREE.Vector3): void {
 function surfacePoint(p: THREE.Vector3, n: THREE.Vector3): void {
   const shell = 0.03;
   for (;;) {
-    p.set(-1.05 + rand() * 2.1, -1.05 + rand() * 2.62, -0.42 + rand() * 0.95);
+    p.set(-1.32 + rand() * 2.64, -1.1 + rand() * 2.67, -0.48 + rand() * 1.0);
     if (Math.abs(figureSdf(p.x, p.y, p.z)) > shell) continue;
     project(p, n);
     sdfNormal(p.x, p.y, p.z, n, false); // light by the smooth form
@@ -140,10 +140,11 @@ function surfacePoint(p: THREE.Vector3, n: THREE.Vector3): void {
 /** Eye slit points, sitting just in front of the sockets. */
 function eyePoint(p: THREE.Vector3, side: number): void {
   const t = rand() * 2 - 1;
-  const half = 0.068;
-  const thick = 0.011 * Math.sqrt(Math.max(0, 1 - t * t));
+  const half = 0.062;
+  const thick = 0.0085 * Math.sqrt(Math.max(0, 1 - t * t));
   const x = EYE_X * side + t * half;
-  const y = EYE_Y + (rand() * 2 - 1) * thick - 0.01 * t * t - 0.006 * side * t;
+  // gentle upward arc (relaxed lids), no tilt
+  const y = EYE_Y + (rand() * 2 - 1) * thick + 0.007 * (1 - t * t) - 0.004;
   // march in from the front until we touch the face
   let z = 0.6;
   for (let k = 0; k < 60 && figureSdf(x, y, z) > 0.002; k++) z -= Math.max(0.002, figureSdf(x, y, z));
@@ -302,7 +303,7 @@ void main(){
   gl_Position = projectionMatrix * mv;
 
   float sz = uSize * (0.6 + aRand.y * 0.8);
-  if (isEye > 0.5) sz *= 1.5;
+  if (isEye > 0.5) sz *= 1.7;
   float inFlight = (1.0 - e) * step(0.001, t);
   sz *= 1.0 + inFlight * 0.8;
   gl_PointSize = sz * uPR * (10.0 / -mv.z);
@@ -319,14 +320,14 @@ void main(){
   vec2 eR = position.xy - vec2(${EYE_X.toFixed(3)}, ${EYE_Y.toFixed(3)});
   float spill = (exp(-dot(eL, eL * vec2(1.0, 2.2)) / 0.006) + exp(-dot(eR, eR * vec2(1.0, 2.2)) / 0.006)) * step(0.2, position.z) * uEyes;
   float bright = mix(0.55, 1.0, uWake) + uSpeak * 0.35;
-  float a = (aPart > 2.5) ? uEyes * (0.45 + 0.35 * uWake) : bright * chestFade * shell + spill * 0.9;
+  float a = (aPart > 2.5) ? uEyes * (0.3 + 0.25 * uWake) : bright * chestFade * shell + spill * 0.45;
   a *= (1.0 - drifter * cyc);
   a *= mix(1.0, 0.55, uScatter);
   a *= step(0.0001, t);                        // not yet launched → invisible
   a *= 1.0 + inFlight * 1.6;                   // streaking stars burn brighter
   if (aPart < 2.5) a *= max(0.0, 1.0 + glow);
   vAlpha = a;
-  vHeat = isEye > 0.5 ? 1.0 : aRand.z * 0.35 + rim * 0.45 + spill * 0.8 + inFlight * 0.6 + clamp(glow * 0.35, 0.0, 0.5);
+  vHeat = isEye > 0.5 ? 0.62 : aRand.z * 0.35 + rim * 0.45 + spill * 0.8 + inFlight * 0.6 + clamp(glow * 0.35, 0.0, 0.5);
 }
 `;
 
@@ -398,7 +399,7 @@ export function createStarFigure(
   for (let c = 0; c < COUNTS.surface; c++) {
     surfacePoint(v, n);
     // 0 torso, 1 neck, 2 head (head stars arrive a touch later in the burst)
-    push(v.y > 0.66 && Math.abs(v.x) < 0.45 ? 2 : v.y > 0.38 && Math.abs(v.x) < 0.32 ? 1 : 0);
+    push(v.y > 0.66 && Math.abs(v.x) < 0.45 ? 2 : v.y > 0.4 && Math.abs(v.x) < 0.3 ? 1 : 0);
   }
   for (let c = 0; c < COUNTS.eye; c++) {
     eyePoint(v, c % 2 ? 1 : -1);
@@ -453,7 +454,7 @@ export function createStarFigure(
     // crown near the top, cropped at the chest (y ≈ -0.3 at the bottom edge), shoulders in view
     const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const distH = 2.2 / (2 * tanH);
-    const distW = 2.25 / (2 * tanH * camera.aspect);
+    const distW = 2.75 / (2 * tanH * camera.aspect);
     const dist = Math.max(distH, distW);
     camera.position.set(0, LOOK_Y + 0.04, dist);
     camera.lookAt(0, LOOK_Y, 0);
@@ -533,8 +534,8 @@ export function createStarFigure(
     if (a === awake) return;
     awake = a;
     if (a) {
-      eyeVel = 0.12; // pop
-      nextBlink = performance.now() + 2500 + Math.random() * 3000;
+      eyeVel = 0; // open slowly, no pop
+      nextBlink = performance.now() + 4000 + Math.random() * 4000;
     }
     wakeCbs.forEach((cb) => cb(a));
   }
@@ -571,17 +572,17 @@ export function createStarFigure(
     uniforms.uWake.value += (wakeTarget - uniforms.uWake.value) * Math.min(1, dt * (awake ? 5 : 1.6));
 
     // eyes: spring toward open/shut, with blinks
-    let eyeTarget = awake ? 1 : 0;
+    let eyeTarget = awake ? 0.78 : 0; // relaxed, never wide
     if (awake && !reduced) {
       if (now > nextBlink) {
-        blinkUntil = now + 130;
-        nextBlink = now + 2600 + Math.random() * 4200;
+        blinkUntil = now + 260;
+        nextBlink = now + 4500 + Math.random() * 5500;
       }
       if (now < blinkUntil) eyeTarget = 0;
-      if (state === 'listening') eyeTarget = 1.25;
+      if (state === 'listening') eyeTarget = 1.0;
     }
-    const k = 140;
-    const damp = 14;
+    const k = 38;
+    const damp = 12.4; // critically damped: eases open and shut, no bounce
     eyeVel += ((eyeTarget - uniforms.uEyes.value) * k - eyeVel * damp) * dt;
     uniforms.uEyes.value = Math.max(0, Math.min(1.35, uniforms.uEyes.value + eyeVel * dt));
 
