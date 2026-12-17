@@ -521,6 +521,16 @@
             <input type="range" id="tarsHonestySlider" min="0" max="100" step="5" value="90">
             <b id="tarsHonestyVal">90%</b>
           </div>
+          <div class="field-wrap">
+            <label class="field" for="companionNameInput">His name</label>
+            <div class="companion-name-row">
+              <input class="input" id="companionNameInput" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Any name you like">
+              <button class="btn" id="companionNameSave" type="button">Rename</button>
+            </div>
+          </div>
+          <div class="companion-row">
+            <button class="btn" id="tourAgain" type="button">Show me around again</button>
+          </div>
           <div class="companion-row">
             <button class="btn ghost" id="atlasVoiceOut" type="button" aria-pressed="true">Voice on</button>
             <small class="muted" id="voiceStatus">VOICE STANDBY</small>
@@ -590,6 +600,11 @@
             </select>
           </div>
         </div>
+        <div class="field-wrap ob-companion">
+          <label class="field" for="obCompanion">And what will you call your companion?</label>
+          <input class="input" id="obCompanion" placeholder="Any name you like" maxlength="20" autocomplete="off" spellcheck="false">
+          <p class="small muted">He is the figure of stars you are about to meet. You can change his name later.</p>
+        </div>
         <p id="profileError" class="small" style="color:var(--red);display:none;margin-top:8px"></p>
         <div class="onboard-actions onboard-actions-end">
           <button class="btn primary" id="obContinue" type="button">Begin</button>
@@ -621,6 +636,29 @@
       <button class="btn ghost" id="cancelTask">CANCEL</button>
       <button class="btn primary" id="saveTask">Add</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-back" id="nameModal">
+  <div class="modal name-modal">
+    <div class="kicker">Before we begin</div>
+    <h3>What will you call him?</h3>
+    <p class="install-lead">Your companion has no name yet. Give him one; you can change it whenever you like.</p>
+    <input class="input" id="nameModalInput" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Any name you like">
+    <p class="small" id="nameModalError" style="color:var(--red);display:none;margin-top:8px"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="nameModalLater" type="button">Later</button>
+      <button class="btn primary" id="nameModalSave" type="button">Name him</button>
+    </div>
+  </div>
+</div>
+
+<div class="tour-bar hide" id="tourBar" role="dialog" aria-label="Guided tour">
+  <p class="tour-text" id="tourText" aria-live="polite"></p>
+  <div class="tour-row">
+    <span class="tour-step" id="tourStep">1 of 9</span>
+    <button class="btn ghost" id="tourSkip" type="button">Skip</button>
+    <button class="btn primary" id="tourNext" type="button">Next</button>
   </div>
 </div>
 

@@ -26,6 +26,8 @@ export type Command =
   | { kind: 'calendar' }
   | { kind: 'dock' }
   | { kind: 'carryOver' }
+  | { kind: 'rename'; name: string }
+  | { kind: 'tour' }
   | { kind: 'chat'; text: string };
 
 export interface PlanItem {
@@ -291,6 +293,11 @@ export function parseCommand(input: string, now: Date = new Date()): Command | n
 
   if (/^(?:undo|revert|take that back|cancel that|undo that)\b/.test(t)) return { kind: 'undo' };
   if (/^(?:help|commands|what can you do|what do you understand|how do i use you)\b/.test(t)) return { kind: 'help' };
+  {
+    const rn = /^(?:(?:i(?:'ll| will) )?call you|your name is|i(?:'ll| will) name you|rename you(?: to)?|you(?:'re| are) (?:called|named)|change your name to)\s+(.{1,20})$/i.exec(raw.trim());
+    if (rn) return { kind: 'rename', name: rn[1].replace(/[.!?]+$/, '').trim() };
+  }
+  if (/^(?:show me around|(?:give me |take me on |start )?(?:a |the )?tour|how does this (?:app )?work|walk me through(?: it| everything)?)$/.test(t)) return { kind: 'tour' };
   if (/^(?:carry (?:it |them |everything |the rest )?over|carry (?:it |them )?forward|move (?:the )?(?:unfinished|rest|leftovers?|what'?s left)(?: ones?| items?| tasks?)?(?: to tomorrow| over)?|roll (?:it |them )?over)$/.test(t)) return { kind: 'carryOver' };
   if (/^(?:dock|sync|connect|pair|send (?:it |this |my plan |everything )?to)(?: (?:with |to )?(?:my )?(?:phone|mobile|laptop|other device))?$|^(?:dock|sync) (?:my )?(?:phone|plan)$/.test(t)) return { kind: 'dock' };
   if (/^(?:export|send|add|put|sync)(?: (?:everything|all|it|this|them|my (?:exams?|plan|agenda|schedule)|the (?:exams?|plan|agenda|schedule)))? (?:to|in|into|on)? ?(?:my |the )?(?:phone'?s? )?(?:calendar|reminders)$|^(?:export|download) (?:the |my )?(?:calendar|ics|reminders)(?: file)?$|^(?:calendar export|remind me on my phone)$/.test(t)) return { kind: 'calendar' };
@@ -443,6 +450,7 @@ export const HELP_LINES = [
   'Files: “open signals notes”. Music: “play interstellar main theme”, “play rain”, “pause”, “next”.',
   'Reminders: “add everything to my calendar” gives you a file for Google, Apple or Outlook Calendar.',
   'Evenings: “carry over” moves what is unfinished to tomorrow; in the morning it brings what is overdue into today.',
+  'Him: “call you Orion” renames me; “show me around” replays the tour.',
   'Phone: “dock my phone” shows a code your phone’s camera can scan to carry your plan across.',
   'Timer: “start timer for maths 45 min”, “pause timer”, “save timer”.',
   'Screens: “plan”, “files”, “progress”… and “undo” reverses my last change.',

@@ -235,6 +235,8 @@ export async function loadMissionState(db: IDBDatabase): Promise<MissionState> {
         dailyHours: number;
         integrations: MissionState['integrations'];
         tarsIntroCompleted?: boolean;
+        companionName?: string;
+        tourDone?: boolean;
         tarsHumour?: number;
         tarsHonesty?: number;
         dayMaterials?: Record<string, string[]>;
@@ -259,6 +261,9 @@ export async function loadMissionState(db: IDBDatabase): Promise<MissionState> {
     integrations: settingsRow?.integrations ?? base.integrations,
     chat: chat ?? [],
     tarsIntroCompleted: settingsRow?.tarsIntroCompleted ?? false,
+    companionName: typeof settingsRow?.companionName === 'string' ? settingsRow.companionName : undefined,
+    // anyone who already met him before the tour existed has had their welcome
+    tourDone: settingsRow?.tourDone ?? false,
     tarsHumour: typeof settingsRow?.tarsHumour === 'number' ? settingsRow.tarsHumour : 65,
     tarsHonesty: typeof settingsRow?.tarsHonesty === 'number' ? settingsRow.tarsHonesty : 90,
     dayMaterials: settingsRow?.dayMaterials ?? {},
@@ -291,6 +296,8 @@ export async function saveMissionState(db: IDBDatabase, state: MissionState): Pr
     dailyHours: state.dailyHours,
     integrations: state.integrations,
     tarsIntroCompleted: Boolean(state.tarsIntroCompleted),
+    companionName: state.companionName?.trim() || undefined,
+    tourDone: Boolean(state.tourDone),
     tarsHumour: typeof state.tarsHumour === 'number' ? state.tarsHumour : 65,
     tarsHonesty: typeof state.tarsHonesty === 'number' ? state.tarsHonesty : 90,
     dayMaterials: state.dayMaterials ?? {},

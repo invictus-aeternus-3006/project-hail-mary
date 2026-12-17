@@ -226,3 +226,64 @@ input[type='file'].input { padding: 10px 0; font: 300 13px var(--sans); }
 .install-steps { margin: 0 0 16px; padding-left: 22px; display: grid; gap: 10px; color: #e9e2d4; font: 300 14px/1.5 var(--sans); }
 .install-steps li::marker { color: var(--lx-gold, #e9c08a); font-family: var(--serif); }
 .install-steps b { font-weight: 500; color: #fff1d8; }
+
+/* ---------- naming him, and the tour ---------- */
+.name-modal { max-width: 440px; }
+.name-modal .input { font-size: 24px; }
+.ob-companion { margin-top: 18px; }
+.companion-name-row { display: flex; gap: 10px; align-items: end; }
+.companion-name-row .input { flex: 1; }
+.tour-bar {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  top: clamp(150px, 22vh, 210px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 20px;
+  border: 1px solid rgba(233, 192, 138, 0.35);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 20px 60px -20px rgba(255, 170, 90, 0.4);
+}
+.tour-step { font: 500 9.5px var(--sans); letter-spacing: 0.32em; text-transform: uppercase; color: rgba(233, 192, 138, 0.9); white-space: nowrap; }
+@media (min-width: 981px) {
+  body.sheet-open .tour-bar { left: calc((100vw - var(--sheet-w)) / 2); }
+}
+@media (max-width: 980px) {
+  .tour-bar { top: auto; bottom: calc(env(safe-area-inset-bottom) + 14px); }
+}
+/* the thing being shown glows */
+.tour-focus {
+  position: relative;
+  z-index: 5;
+  box-shadow: 0 0 0 1px rgba(255, 220, 170, 0.9), 0 0 0 6px rgba(255, 194, 122, 0.14), 0 0 34px rgba(255, 180, 100, 0.55) !important;
+  animation: tourPulse 1.8s ease-in-out infinite;
+}
+#recordDisc.tour-focus { border-radius: 50%; }
+#homeAskForm.tour-focus { border-radius: 999px; }
+@keyframes tourPulse { 50% { box-shadow: 0 0 0 1px rgba(255, 220, 170, 0.6), 0 0 0 10px rgba(255, 194, 122, 0.06), 0 0 50px rgba(255, 180, 100, 0.35); } }
+
+.tour-bar { flex-direction: column; align-items: stretch; gap: 0; padding: 8px 8px 8px 20px; }
+.tour-row { display: flex; align-items: center; gap: 12px; }
+.tour-row .tour-step { margin-right: auto; }
+.tour-text { display: none; }
+/* where the open screen covers him, his words travel in the tour card */
+@media (max-width: 980px) {
+  .tour-bar {
+    left: 12px;
+    right: 12px;
+    transform: none;
+    border-radius: 18px;
+    padding: 16px 12px 10px 18px;
+  }
+  body.sheet-open .tour-text { display: block; margin: 0 6px 12px 0; font: italic 400 17px/1.45 var(--serif); color: #f6ead6; }
+}
+@media (max-width: 980px) {
+  /* on the home view, sit above the ask line so the topics it points to stay visible */
+  body:not(.sheet-open) .tour-bar { bottom: calc(env(safe-area-inset-bottom) + 150px); left: 50%; right: auto; transform: translateX(-50%); border-radius: 999px; padding: 8px 8px 8px 20px; }
+}

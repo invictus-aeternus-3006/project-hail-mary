@@ -135,3 +135,15 @@ describe('questions fall through to his briefing logic', () => {
     expect(reply).toContain('100% through your agenda');
   });
 });
+
+describe('naming him and the tour', () => {
+  it('understands being renamed', () => {
+    expect(parseCommand('call you Orion')).toEqual({ kind: 'rename', name: 'Orion' });
+    expect(parseCommand('Your name is Sol.')).toEqual({ kind: 'rename', name: 'Sol' });
+    expect(parseCommand("I'll call you Mr Darcy")).toEqual({ kind: 'rename', name: 'Mr Darcy' });
+  });
+  it('replays the tour on request', () => {
+    expect(parseCommand('show me around')).toEqual({ kind: 'tour' });
+    expect(parseCommand('take me on a tour')).toEqual({ kind: 'tour' });
+  });
+});

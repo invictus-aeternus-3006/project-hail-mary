@@ -191,7 +191,15 @@ async function bootstrap(): Promise<void> {
   let gargantuaCtrl: GargantuaController | null = null;
   let atlas: FigureController | null = null;
   /** Placeholder until the user picks a name; change it here (later: in Settings). */
-  const COMPANION_NAME = 'COMPANION';
+  /** What you call him; 'Companion' until you choose. */
+  const companionName = () => state.companionName?.trim() || 'Companion';
+  const validCompanionName = (n: string) => /^[\p{L}][\p{L}\p{M} .'’-]{0,19}$/u.test(n.trim());
+  function renderCompanionName(): void {
+    const el = $('homeName');
+    if (el) el.textContent = companionName();
+    const inp = $('companionNameInput') as HTMLInputElement | null;
+    if (inp && document.activeElement !== inp) inp.value = state.companionName ?? '';
+  }
   /** Where the burst starts (NDC): the centre of the screen, where the intro's black hole was. */
   const BURST_ORIGIN: [number, number] = [0, 0.05];
 
@@ -384,14 +392,152 @@ async function bootstrap(): Promise<void> {
 
     if (!state.profile) {
       showOnboard();
-    } else if (!state.tarsIntroCompleted) {
-      showTarsOneTimeIntro();
+    } else if (!state.companionName && !sessionStorage.getItem('name-later')) {
+      updateHeader();
+      renderAll();
+      window.setTimeout(() => openNameModal(), reduced ? 0 : 3400);
+    } else if (!state.tourDone) {
+      updateHeader();
+      renderAll();
+      window.setTimeout(() => {
+        if (!state.tourDone) startTour();
+      }, reduced ? 0 : 3400);
     } else {
       updateHeader();
       renderAll();
       deliverTarsReturningGreeting();
     }
   }
+
+  // ==================== NAMING HIM ====================
+  function openNameModal(): void {
+    if (state.companionName || $('nameModal')?.classList.contains('open')) return;
+    const inp = $('nameModalInput') as HTMLInputElement | null;
+    if (inp) inp.value = '';
+    $('nameModal')?.classList.add('open');
+    atlas?.setState('listening', 4000);
+    window.setTimeout(() => inp?.focus(), 200);
+  }
+  async function setCompanionName(n: string): Promise<string | null> {
+    const name = n.trim();
+    if (!validCompanionName(name)) return 'A name needs to start with a letter and be at most 20 characters.';
+    state.companionName = name;
+    await save();
+    renderCompanionName();
+    return null;
+  }
+  $('nameModalSave')?.addEventListener('click', async () => {
+    const inp = $('nameModalInput') as HTMLInputElement | null;
+    const problem = await setCompanionName(inp?.value || '');
+    const err = $('nameModalError');
+    if (problem) {
+      if (err) {
+        err.textContent = problem;
+        err.style.display = 'block';
+      }
+      return;
+    }
+    if (err) err.style.display = 'none';
+    $('nameModal')?.classList.remove('open');
+    if (!state.tourDone) startTour();
+    else atlasSay(`${companionName()}. I like it. Thank you.`);
+  });
+  $('nameModalInput')?.addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key === 'Enter') $('nameModalSave')?.click();
+  });
+  $('nameModalLater')?.addEventListener('click', () => {
+    sessionStorage.setItem('name-later', '1');
+    $('nameModal')?.classList.remove('open');
+    if (!state.tourDone) startTour();
+    else deliverTarsReturningGreeting();
+  });
+  $('companionNameSave')?.addEventListener('click', async () => {
+    const inp = $('companionNameInput') as HTMLInputElement | null;
+    const problem = await setCompanionName(inp?.value || '');
+    showToast(problem ?? `He is ${companionName()} now.`);
+  });
+
+  // ==================== THE FIRST-RUN TOUR ====================
+  interface TourStep {
+    page: ScreenId | null;
+    focus?: string;
+    say: () => string;
+  }
+  const TOUR: TourStep[] = [
+    {
+      page: null,
+      say: () =>
+        `Hello, ${state.profile?.name ?? 'there'}. I'm ${companionName()}. Let me show you around; it takes about a minute. Press Next when you are ready.`,
+    },
+    { page: 'control', focus: '#homeBar [data-open="control"]', say: () => 'Today holds your agenda for the day and a focus timer. Start a session when you sit down to study, and I keep count of the time.' },
+    { page: 'calendar', focus: '#homeBar [data-open="calendar"]', say: () => 'Plan shows every day until your examinations. Add an exam, reserve days, and I can compose a study plan around them. Add to my calendar puts reminders on your phone.' },
+    { page: 'archive', focus: '#homeBar [data-open="archive"]', say: () => 'Files is your study library. Link the folder where your notes live: nothing is copied, I read them where they are, and you can pin them to days.' },
+    { page: 'music', focus: '#homeBar [data-open="music"]', say: () => 'Music plays your own songs. Link your music folder once and they are here every time. There is rain and soft noise for focus, too.' },
+    { page: 'log', focus: '#homeBar [data-open="log"]', say: () => 'Progress shows how far through your agenda you are, and the hours you have studied.' },
+    { page: 'systems', focus: '#homeBar [data-open="systems"]', say: () => `Settings has your profile, backups, carrying your plan to your phone, installing the app, and how cheeky I am. You can rename me there too.` },
+    { page: null, focus: '#recordDisc', say: () => 'Up here is the record player. Press it to play your music or the ambience; click its title for more.' },
+    {
+      page: null,
+      focus: '#homeAskForm',
+      say: () =>
+        'And this line is how you talk to me. Try “my maths exam is on 22 dec”, “add revise Laplace tomorrow”, or just say help. That is everything. I am here whenever you need me.',
+    },
+  ];
+  let tourIndex = -1;
+  function clearTourFocus(): void {
+    document.querySelectorAll('.tour-focus').forEach((el) => el.classList.remove('tour-focus'));
+  }
+  function showTourStep(): void {
+    const step = TOUR[tourIndex];
+    clearTourFocus();
+    if (step.page) openSheet(step.page);
+    else closeSheet();
+    if (step.focus) document.querySelector(step.focus)?.classList.add('tour-focus');
+    const label = $('tourStep');
+    if (label) label.textContent = `${tourIndex + 1} of ${TOUR.length}`;
+    const next = $('tourNext');
+    if (next) next.textContent = tourIndex === TOUR.length - 1 ? 'Done' : 'Next';
+    atlas?.setState('briefing', 1800);
+    const text = step.say();
+    const tt = $('tourText');
+    if (tt) tt.textContent = `“${text}”`;
+    atlasSay(text);
+  }
+  function startTour(): void {
+    if (tourIndex >= 0) return;
+    state.tarsIntroCompleted = true;
+    tourIndex = 0;
+    document.body.classList.add('touring');
+    $('tourBar')?.classList.remove('hide');
+    showTourStep();
+  }
+  async function endTour(): Promise<void> {
+    tourIndex = -1;
+    clearTourFocus();
+    document.body.classList.remove('touring');
+    $('tourBar')?.classList.add('hide');
+    closeSheet();
+    state.tourDone = true;
+    state.tarsIntroCompleted = true;
+    await save();
+  }
+  $('tourNext')?.addEventListener('click', () => {
+    if (tourIndex < 0) return;
+    if (tourIndex >= TOUR.length - 1) {
+      void endTour();
+      return;
+    }
+    tourIndex++;
+    showTourStep();
+  });
+  $('tourSkip')?.addEventListener('click', () => {
+    void endTour();
+    atlasSay(`All right. Say “show me around” whenever you want the tour.`);
+  });
+  $('tourAgain')?.addEventListener('click', () => {
+    closeSheet();
+    window.setTimeout(startTour, 300);
+  });
 
   let launching = false;
   function launchMission(): void {
@@ -419,17 +565,6 @@ async function bootstrap(): Promise<void> {
     if (nameInput) nameInput.focus();
   }
 
-  function showTarsOneTimeIntro(): void {
-    state.tarsIntroCompleted = true;
-    void save();
-    updateHeader();
-    atlas?.setState('briefing', 2600);
-    window.setTimeout(() => {
-      atlasSay(
-        `Hello, ${state.profile?.name ?? 'there'}. I was asleep in the dark until you arrived. Tell me what to do in the line under me: block dates, add tasks, open a file, play a song. Say help to hear everything I understand. Nothing leaves this device.`
-      );
-    }, reduced ? 0 : 3600);
-  }
 
   $('obContinue')?.addEventListener('click', async () => {
     const nameEl = $('obName') as HTMLInputElement | null;
@@ -455,17 +590,25 @@ async function bootstrap(): Promise<void> {
     }
     if (err) err.style.display = 'none';
 
+    const cName = (($('obCompanion') as HTMLInputElement | null)?.value || '').trim();
+    if (cName && !validCompanionName(cName)) {
+      if (err) {
+        err.textContent = 'A name needs to start with a letter and be at most 20 characters.';
+        err.style.display = 'block';
+      }
+      return;
+    }
+    if (cName) state.companionName = cName;
     state.profile = { name, branch, updatedAt: new Date().toISOString() };
     const overlay = $('onboardOverlay');
     if (overlay) overlay.style.display = 'none';
     await save();
 
-    if (!state.tarsIntroCompleted) {
-      showTarsOneTimeIntro();
-    } else {
-      updateHeader();
-      deliverTarsReturningGreeting();
-    }
+    updateHeader();
+    renderCompanionName();
+    if (!state.companionName) openNameModal();
+    else if (!state.tourDone) startTour();
+    else deliverTarsReturningGreeting();
   });
 
   // stage values are stored as before; these are the names shown
@@ -518,8 +661,7 @@ async function bootstrap(): Promise<void> {
         return { left: 0, right, top: 0, bottom: window.innerHeight };
       },
     });
-    const nameEl = $('homeName');
-    if (nameEl) nameEl.textContent = COMPANION_NAME;
+    renderCompanionName();
     // clicking him: he condenses into the star, which splits and re-forms him
     atlas.onClick(() => {
       if (!reduced) playFlare();
@@ -561,7 +703,7 @@ async function bootstrap(): Promise<void> {
   function atlasSay(text: string, query?: string): void {
     const capText = $('atlasCaptionText');
     const who = $('atlasCaptionWho');
-    if (who) who.textContent = query ? `${COMPANION_NAME} · RE: “${query.length > 38 ? query.slice(0, 38) + '…' : query}”` : COMPANION_NAME;
+    if (who) who.textContent = query ? `${companionName()} · RE: “${query.length > 38 ? query.slice(0, 38) + '…' : query}”` : companionName();
     if (capText) {
       window.clearInterval(captionTimer);
       if (reduced) {
@@ -931,6 +1073,14 @@ async function bootstrap(): Promise<void> {
         if (res.result === 'nodevice') return 'Spotify needs to be open on one of your devices first. I opened it; ask me again once it is running.';
         return 'Spotify did not answer. I opened its search instead.';
       }
+      case 'rename': {
+        const old = companionName();
+        const problem = await setCompanionName(c.name);
+        return problem ?? `${companionName()}. I like it better than ${old}.`;
+      }
+      case 'tour':
+        window.setTimeout(startTour, 200);
+        return 'Gladly.';
       case 'carryOver': {
         const target = carryOverDate(new Date());
         const moving = state.tasks.filter((t) => !t.done && t.date < target);
