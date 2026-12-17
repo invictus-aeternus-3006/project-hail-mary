@@ -1,5 +1,6 @@
 import './styles/fonts.css';
 import './styles/main.css';
+import './styles/restyle.css';
 
 import {
   clearAllMissionData,
@@ -20,11 +21,10 @@ import {
   answerTarsQuery,
   buildReturningBriefing,
   buildScreenStatus,
-  mountTarsAnimator,
-  renderTarsSvg,
+  detectNavigation,
   type ScreenId,
-  type TarsController,
 } from './features/tars';
+import { createCompanion, type CompanionController, type CompanionState } from './features/companion3d';
 import type { ArchiveFileMeta, Exam, MissionState, MissionTask, StudySession } from './types/mission';
 import {
   formatDisplayDate,
@@ -152,9 +152,7 @@ async function bootstrap(): Promise<void> {
 
   let gargantuaCtrl: GargantuaController | null = null;
   let spacecraftCtrl: SpacecraftBgController | null = null;
-  let tarsDockCtrl: TarsController | null = null;
-  let tarsDrawerCtrl: TarsController | null = null;
-  let tarsIntroCtrl: TarsController | null = null;
+  let atlas: CompanionController | null = null;
 
   // Service Worker for offline-first asset caching
   const swStatus = await registerServiceWorker();
@@ -293,8 +291,8 @@ async function bootstrap(): Promise<void> {
       spacecraftCtrl = mountSpacecraftBg(bgCanvas, reduced);
     }
 
-    // Mount persistent TARS dock & drawer models (never shown on intro)
-    initTarsModels();
+    // Mount the persistent 3D ATLAS companion (never shown on the intro)
+    initAtlas();
 
     if (!state.profile) {
       showOnboard();
@@ -350,28 +348,31 @@ async function bootstrap(): Promise<void> {
     const overlay = $('tarsIntroOverlay');
     if (!overlay) return;
     overlay.style.display = 'block';
+    initAtlas();
     const host = $('tarsIntroModel');
-    if (host) {
-      host.innerHTML = renderTarsSvg('intro');
-      tarsIntroCtrl?.destroy();
-      tarsIntroCtrl = mountTarsAnimator(host, reduced);
-      tarsIntroCtrl.setPosture('briefing');
+    if (host && atlas) {
+      atlas.attach(host, 'intro');
+      atlas.setState('transform', 1600);
+      window.setTimeout(() => {
+        atlasSay('I am ATLAS, your onboard unit. Everything I know about your mission stays on this device.');
+      }, reduced ? 0 : 1500);
     }
   }
 
   $('tarsIntroAckBtn')?.addEventListener('click', async () => {
     const overlay = $('tarsIntroOverlay');
     if (overlay) overlay.style.display = 'none';
-    tarsIntroCtrl?.destroy();
-    tarsIntroCtrl = null;
+    const dockHost = $('atlasDockHost');
+    if (dockHost && atlas) atlas.attach(dockHost, 'dock');
     state.tarsIntroCompleted = true;
     await save();
     updateHeader();
-    tarsDockCtrl?.setPosture('walking', 2400);
-    addChat(
-      `Online and calibrated, ${state.profile?.name ?? 'Specialist'}. I am docked in the lower-right bay whenever you need a briefing.`,
-      'bot'
-    );
+    atlas?.setState('moving', 1800);
+    window.setTimeout(() => {
+      atlasSay(
+        `Online and calibrated, ${state.profile?.name ?? 'Specialist'}. I hover in the lower-right bay. Open me whenever you need a briefing.`
+      );
+    }, reduced ? 0 : 1600);
   });
 
   $('obContinue')?.addEventListener('click', async () => {
@@ -411,38 +412,130 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // ==================== TARS PERSISTENT COMPANION ====================
-  function initTarsModels(): void {
-    const dockHost = $('tarsDockModel');
-    if (dockHost && !dockHost.dataset.ready) {
-      dockHost.dataset.ready = '1';
-      dockHost.innerHTML = renderTarsSvg('dock');
-      tarsDockCtrl = mountTarsAnimator(dockHost, reduced);
+  // ==================== ATLAS — 3D PERSISTENT COMPANION ====================
+  const SCREEN_LABELS: Record<ScreenId, string> = {
+    control: '01 / MISSION CONTROL',
+    calendar: '02 / CALENDAR',
+    archive: '03 / MISSION ARCHIVE',
+    log: '04 / MISSION LOG',
+    music: '05 / MUSIC',
+    systems: '06 / SYSTEMS & SYNC',
+  };
+  const STATE_LABEL: Record<CompanionState, string> = {
+    idle: 'IDLE',
+    moving: 'MOVING',
+    briefing: 'BRIEFING',
+    speaking: 'SPEAKING',
+    listening: 'LISTENING',
+    transform: 'RECONFIGURING',
+  };
+  let voiceOut = localStorage.getItem('atlas-voice-out') !== 'off';
+  let speakTimer = 0;
+  let speakStop = 0;
+  let captionTimer = 0;
+  let bayOpen = false;
+
+  function initAtlas(): void {
+    if (atlas) return;
+    atlas = createCompanion(reduced);
+    const dockHost = $('atlasDockHost');
+    if (dockHost) atlas.attach(dockHost, 'dock');
+    atlas.onStateChange((s) => {
+      const label = STATE_LABEL[s];
+      const a = $('atlasStateReadout');
+      if (a) a.textContent = label;
+      const b = $('atlasDockState');
+      if (b) b.textContent = label;
+      document.body.dataset.atlasState = s;
+    });
+    // Each module answers a different question: optics = briefing, core = next, arm bay = exams, propulsion = readiness
+    atlas.onModuleClick((i) => {
+      const prompts = [
+        'How is my preparation going?',
+        'When are my exams?',
+        'What should I focus on today?',
+        'Brief me on today.',
+      ];
+      handleTarsQuery(prompts[i] ?? 'Brief me on today.');
+    });
+  }
+
+  function pickVoice(): SpeechSynthesisVoice | null {
+    const voices = window.speechSynthesis?.getVoices() ?? [];
+    const en = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+    return (
+      en.find((v) => v.localService && /david|george|guy|daniel|ravi|mark|male/i.test(v.name)) ||
+      en.find((v) => v.localService) ||
+      en[0] ||
+      null
+    );
+  }
+
+  function stopSpeechPulses(): void {
+    window.clearInterval(speakTimer);
+    window.clearTimeout(speakStop);
+  }
+
+  /** ATLAS speaks: subtitle caption + optical-band modulation + optional offline TTS. */
+  function atlasSay(text: string, query?: string): void {
+    const capText = $('atlasCaptionText');
+    const who = $('atlasCaptionWho');
+    if (who) who.textContent = query ? `ATLAS · RE: “${query.length > 38 ? query.slice(0, 38) + '…' : query}”` : 'ATLAS';
+    if (capText) {
+      window.clearInterval(captionTimer);
+      if (reduced) {
+        capText.textContent = text;
+      } else {
+        let i = 0;
+        capText.textContent = '';
+        captionTimer = window.setInterval(() => {
+          i += 2;
+          capText.textContent = text.slice(0, i);
+          if (i >= text.length) window.clearInterval(captionTimer);
+        }, 16);
+      }
     }
-    const drawerHost = $('tarsDrawerModel');
-    if (drawerHost && !drawerHost.dataset.ready) {
-      drawerHost.dataset.ready = '1';
-      drawerHost.innerHTML = renderTarsSvg('drawer');
-      tarsDrawerCtrl = mountTarsAnimator(drawerHost, reduced);
+    const dockStatus = $('atlasDockStatus');
+    if (dockStatus) dockStatus.textContent = text;
+
+    const est = Math.min(12000, 700 + text.length * 55);
+    stopSpeechPulses();
+    atlas?.setState('speaking', est);
+    const synth = window.speechSynthesis;
+    if (voiceOut && synth) {
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      const v = pickVoice();
+      if (v) u.voice = v;
+      u.rate = 1.02;
+      u.pitch = 0.8;
+      let boundaries = false;
+      u.onboundary = () => {
+        boundaries = true;
+        atlas?.pulse(1);
+      };
+      u.onstart = () => atlas?.setState('speaking');
+      u.onend = () => {
+        stopSpeechPulses();
+        if (atlas?.getState() === 'speaking') atlas.setState('idle');
+      };
+      speakTimer = window.setInterval(() => {
+        if (!boundaries) atlas?.pulse(0.5 + Math.random() * 0.6);
+      }, 140);
+      speakStop = window.setTimeout(stopSpeechPulses, est * 2);
+      synth.speak(u);
+    } else {
+      speakTimer = window.setInterval(() => atlas?.pulse(0.45 + Math.random() * 0.7), 120);
+      speakStop = window.setTimeout(stopSpeechPulses, est);
     }
   }
 
   function updateTarsScreenContext(): void {
     const statusText = buildScreenStatus(currentScreen, state, new Date());
-    const dockStatus = $('tarsDockStatus');
-    if (dockStatus) dockStatus.textContent = statusText;
-
-    const tag = $('tarsScreenTag');
-    const labels: Record<ScreenId, string> = {
-      control: '01 / MISSION CONTROL',
-      calendar: '02 / CALENDAR',
-      archive: '03 / MISSION ARCHIVE',
-      log: '04 / MISSION LOG',
-      music: '05 / MUSIC',
-      systems: '06 / SYSTEMS & SYNC',
-    };
-    if (tag) tag.textContent = labels[currentScreen];
-
+    const dockStatus = $('atlasDockStatus');
+    if (dockStatus && atlas?.getState() !== 'speaking') dockStatus.textContent = statusText;
+    const tag = $('atlasScreenTag');
+    if (tag) tag.textContent = SCREEN_LABELS[currentScreen];
     const bannerText = $('tarsBriefText');
     if (bannerText) {
       bannerText.textContent = state.profile ? buildReturningBriefing(state, new Date()) : statusText;
@@ -451,69 +544,106 @@ async function bootstrap(): Promise<void> {
 
   function deliverTarsReturningGreeting(): void {
     const msg = buildReturningBriefing(state, new Date());
-    tarsDockCtrl?.setPosture('briefing', 2600);
-    if (state.chat.length === 0) {
-      addChat(msg, 'bot');
-    } else {
-      const dockStatus = $('tarsDockStatus');
-      if (dockStatus) dockStatus.textContent = msg;
+    atlas?.setState('briefing', 1500);
+    window.setTimeout(() => atlasSay(msg), reduced ? 0 : 1300);
+  }
+
+  function toggleAtlasBay(force?: boolean): void {
+    const bay = $('atlasBay');
+    const dock = $('atlasDock');
+    if (!bay || !dock) return;
+    bayOpen = force !== undefined ? force : !bay.classList.contains('open');
+    bay.classList.toggle('open', bayOpen);
+    bay.setAttribute('aria-hidden', String(!bayOpen));
+    dock.setAttribute('aria-expanded', String(bayOpen));
+    document.body.classList.toggle('atlas-bay-open', bayOpen);
+    const host = bayOpen ? $('atlasBayHost') : $('atlasDockHost');
+    if (host && atlas) atlas.attach(host, bayOpen ? 'bay' : 'dock');
+    atlas?.setState(bayOpen ? 'transform' : 'moving', bayOpen ? 1600 : 900);
+    if (bayOpen) {
+      const t = $('atlasCaptionText');
+      if (t && t.textContent === 'Standing by.') t.textContent = buildScreenStatus(currentScreen, state, new Date());
     }
   }
 
-  function toggleTarsDrawer(force?: boolean): void {
-    const drawer = $('tarsDrawer');
-    const dock = $('tarsDock');
-    if (!drawer || !dock) return;
-    const isOpen = force !== undefined ? force : !drawer.classList.contains('open');
-    drawer.classList.toggle('open', isOpen);
-    drawer.setAttribute('aria-hidden', String(!isOpen));
-    dock.setAttribute('aria-expanded', String(isOpen));
-    tarsDockCtrl?.setPosture(isOpen ? 'transform' : 'idle', 1200);
-    tarsDrawerCtrl?.setPosture(isOpen ? 'briefing' : 'idle', 1500);
-  }
-
-  $('tarsDock')?.addEventListener('click', () => toggleTarsDrawer());
-  $('tarsCloseBtn')?.addEventListener('click', () => toggleTarsDrawer(false));
+  const atlasDockEl = $('atlasDock');
+  atlasDockEl?.addEventListener('click', () => toggleAtlasBay(true));
+  atlasDockEl?.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleAtlasBay(true);
+    }
+  });
+  $('atlasCloseBtn')?.addEventListener('click', () => toggleAtlasBay(false));
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && bayOpen) toggleAtlasBay(false);
+  });
 
   const humourSlider = $('tarsHumourSlider') as HTMLInputElement | null;
   const honestySlider = $('tarsHonestySlider') as HTMLInputElement | null;
-  humourSlider?.addEventListener('input', () => {
-    const val = Number(humourSlider.value);
-    state.tarsHumour = val;
-    const lbl = $('tarsHumourVal');
-    if (lbl) lbl.textContent = `${val}%`;
-  });
-  humourSlider?.addEventListener('change', () => void save());
-
-  honestySlider?.addEventListener('input', () => {
-    const val = Number(honestySlider.value);
-    state.tarsHonesty = val;
-    const lbl = $('tarsHonestyVal');
-    if (lbl) lbl.textContent = `${val}%`;
-  });
-  honestySlider?.addEventListener('change', () => void save());
-
-  function addChat(text: string, who: 'bot' | 'user' = 'bot'): void {
-    const box = $('chat');
-    if (!box) return;
-    const div = document.createElement('div');
-    div.className = `bubble${who === 'user' ? ' user' : ''}`;
-    div.textContent = text;
-    box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
+  function updateDialReadouts(): void {
+    const h = state.tarsHumour ?? 65;
+    const ho = state.tarsHonesty ?? 90;
+    const set = (id: string, v: string) => {
+      const el = $(id);
+      if (el) el.textContent = v;
+    };
+    set('tarsHumourVal', `${h}%`);
+    set('tarsHonestyVal', `${ho}%`);
+    set('atlasHumourReadout', `${h}%`);
+    set('atlasHonestyReadout', `${ho}%`);
   }
+  humourSlider?.addEventListener('input', () => {
+    state.tarsHumour = Number(humourSlider.value);
+    updateDialReadouts();
+  });
+  humourSlider?.addEventListener('change', () => {
+    void save();
+    atlasSay(`Humour set to ${state.tarsHumour}%.${(state.tarsHumour ?? 0) >= 80 ? ' Expect running commentary on your study habits.' : ''}`);
+  });
+  honestySlider?.addEventListener('input', () => {
+    state.tarsHonesty = Number(honestySlider.value);
+    updateDialReadouts();
+  });
+  honestySlider?.addEventListener('change', () => {
+    void save();
+    atlasSay(`Honesty set to ${state.tarsHonesty}%.${(state.tarsHonesty ?? 100) < 60 ? ' I will be diplomatic. Mostly.' : ''}`);
+  });
+
+  const voiceOutBtn = $('atlasVoiceOut');
+  const syncVoiceOutBtn = () => {
+    if (!voiceOutBtn) return;
+    voiceOutBtn.textContent = voiceOut ? 'VOICE ON' : 'VOICE OFF';
+    voiceOutBtn.setAttribute('aria-pressed', String(voiceOut));
+  };
+  syncVoiceOutBtn();
+  voiceOutBtn?.addEventListener('click', () => {
+    voiceOut = !voiceOut;
+    localStorage.setItem('atlas-voice-out', voiceOut ? 'on' : 'off');
+    if (!voiceOut) window.speechSynthesis?.cancel();
+    syncVoiceOutBtn();
+  });
+
+  $('atlasKeyboardToggle')?.addEventListener('click', (e) => {
+    const line = $('atlasTypeline');
+    if (!line) return;
+    const show = line.classList.toggle('hide') === false;
+    (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(show));
+    if (show) ($('chatInput') as HTMLInputElement | null)?.focus();
+  });
 
   function handleTarsQuery(q: string): void {
     const trimmed = q.trim();
     if (!trimmed) return;
-    addChat(trimmed, 'user');
-    tarsDockCtrl?.setPosture('speaking', 1600);
-    tarsDrawerCtrl?.setPosture('speaking', 1600);
-
+    const nav = detectNavigation(trimmed);
+    if (nav) {
+      showPage(nav);
+      atlasSay(`Course set: ${SCREEN_LABELS[nav]}. ${buildScreenStatus(nav, state, new Date())}`, trimmed);
+      return;
+    }
+    atlas?.setState('listening', 600);
     const reply = answerTarsQuery(trimmed, state, new Date());
-    window.setTimeout(() => {
-      addChat(reply, 'bot');
-    }, 220);
+    window.setTimeout(() => atlasSay(reply, trimmed), reduced ? 0 : 480);
   }
 
   $('sendChat')?.addEventListener('click', () => {
@@ -532,13 +662,13 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  document.querySelectorAll<HTMLButtonElement>('.quick').forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>('.atlas-cmd').forEach((btn) => {
     btn.addEventListener('click', () => {
       handleTarsQuery(btn.dataset.q || btn.textContent || '');
     });
   });
 
-  // Voice commands for TARS
+  // Voice commands (browser speech recognition where available)
   const SpeechCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognizer: SpeechRecognitionLike | null = null;
   let listening = false;
@@ -547,8 +677,8 @@ async function bootstrap(): Promise<void> {
 
   voiceBtn?.addEventListener('click', () => {
     if (!SpeechCtor) {
-      if (voiceStatus) voiceStatus.textContent = 'VOICE UNAVAILABLE IN THIS BROWSER';
-      showToast('Speech recognition is not supported in this browser.');
+      if (voiceStatus) voiceStatus.textContent = 'VOICE INPUT UNAVAILABLE IN THIS BROWSER — USE THE COMMAND KEYS';
+      atlasSay('Voice input is not available in this browser. Use the command keys, or the keyboard toggle.');
       return;
     }
     if (listening && recognizer) {
@@ -561,21 +691,14 @@ async function bootstrap(): Promise<void> {
     recognizer.interimResults = false;
     recognizer.onstart = () => {
       listening = true;
+      window.speechSynthesis?.cancel();
       voiceBtn.setAttribute('aria-pressed', 'true');
       if (voiceStatus) voiceStatus.textContent = 'LISTENING…';
+      atlas?.setState('listening');
     };
     recognizer.onresult = (e) => {
       const text = e.results[e.resultIndex]?.[0]?.transcript || '';
-      if (text) {
-        const lower = text.toLowerCase();
-        if (lower.includes('calendar')) showPage('calendar');
-        else if (lower.includes('archive')) showPage('archive');
-        else if (lower.includes('log')) showPage('log');
-        else if (lower.includes('music')) showPage('music');
-        else if (lower.includes('system')) showPage('systems');
-        else if (lower.includes('control') || lower.includes('home')) showPage('control');
-        handleTarsQuery(text);
-      }
+      if (text) handleTarsQuery(text);
     };
     recognizer.onerror = (e) => {
       if (voiceStatus) voiceStatus.textContent = `VOICE ERROR: ${e.error.toUpperCase()}`;
@@ -584,6 +707,7 @@ async function bootstrap(): Promise<void> {
       listening = false;
       voiceBtn.setAttribute('aria-pressed', 'false');
       if (voiceStatus) voiceStatus.textContent = 'VOICE STANDBY';
+      if (atlas?.getState() === 'listening') atlas.setState('idle');
     };
     recognizer.start();
   });
@@ -601,18 +725,9 @@ async function bootstrap(): Promise<void> {
     if (pName && state.profile) pName.value = state.profile.name;
     if (pBranch && state.profile) pBranch.value = state.profile.branch;
 
-    if (humourSlider) {
-      const h = state.tarsHumour ?? 65;
-      humourSlider.value = String(h);
-      const hv = $('tarsHumourVal');
-      if (hv) hv.textContent = `${h}%`;
-    }
-    if (honestySlider) {
-      const ho = state.tarsHonesty ?? 90;
-      honestySlider.value = String(ho);
-      const hov = $('tarsHonestyVal');
-      if (hov) hov.textContent = `${ho}%`;
-    }
+    if (humourSlider) humourSlider.value = String(state.tarsHumour ?? 65);
+    if (honestySlider) honestySlider.value = String(state.tarsHonesty ?? 90);
+    updateDialReadouts();
   }
 
   function showPage(name: ScreenId): void {
@@ -624,7 +739,7 @@ async function bootstrap(): Promise<void> {
       p.classList.toggle('active', p.id === `page-${name}`);
     });
     savePreferences({ ...prefs, lastActivePage: name });
-    tarsDockCtrl?.setPosture('walking', 1100);
+    atlas?.setState('moving', 1100);
     updateTarsScreenContext();
   }
 

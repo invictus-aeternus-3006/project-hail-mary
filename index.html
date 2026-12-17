@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#050608">
-<title>PROJECT HAIL MARY — Interstellar Mission Control</title>
+<title>PROJECT HAIL MARY — Mission Control</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
 </head>
 <body>
 
-<!-- ==================== GARGANTUA CINEMATIC INTRO ==================== -->
-<section id="intro" class="sequence-running" aria-label="Gargantua Launch Sequence">
+<!-- ==================== CINEMATIC BLACK-HOLE INTRO ==================== -->
+<section id="intro" class="sequence-running" aria-label="Launch sequence">
   <canvas id="gargantuaCanvas" aria-hidden="true"></canvas>
   <div class="intro-vignette" aria-hidden="true"></div>
 
   <div class="intro-copy">
-    <div class="eyebrow" id="introEyebrow">ORBITAL TELEMETRY // GARGANTUA SYSTEM</div>
+    <div class="eyebrow" id="introEyebrow">ORBITAL TELEMETRY // DEEP FIELD 7</div>
     <div class="mission-clock" id="missionClock">
       <strong id="dDayClock">CALCULATING…</strong>
       <small>22 DECEMBER 2026 · 09:30 AM IST</small>
@@ -30,7 +30,7 @@
     <button class="launch-control" id="enterBtn" type="button" aria-label="Launch Project Hail Mary">
       <span class="launch-indicator" aria-hidden="true"></span>
       <span class="launch-core">
-        <small>ENDURANCE FLIGHT DECK</small>
+        <small>FLIGHT DECK // AUTHORISE</small>
         <strong>LAUNCH MISSION</strong>
       </span>
       <span class="launch-arrow" aria-hidden="true">↗</span>
@@ -60,7 +60,7 @@
         <div class="brandmark" aria-hidden="true"><span></span></div>
         <div>
           <strong>PROJECT HAIL MARY</strong>
-          <small>ENDURANCE MISSION CONTROL / LOCAL-FIRST</small>
+          <small>DEEP-FIELD MISSION CONTROL / LOCAL-FIRST</small>
         </div>
       </div>
       <div class="top-right">
@@ -93,7 +93,7 @@
       </div>
 
       <div class="panel tars-brief-banner" id="tarsBriefBanner">
-        <div class="tars-brief-tag">TARS // ONBOARD BRIEFING</div>
+        <div class="tars-brief-tag">ATLAS // ONBOARD BRIEFING</div>
         <p id="tarsBriefText">Initializing telemetry…</p>
       </div>
 
@@ -173,7 +173,7 @@
         </div>
       </div>
 
-      <div class="footer-note">ENDURANCE TELEMETRY // STAY FOCUSED. TRUST YOUR TRAINING.</div>
+      <div class="footer-note">FLIGHT TELEMETRY // STAY FOCUSED. TRUST YOUR TRAINING.</div>
     </section>
 
     <!-- 02 / CALENDAR -->
@@ -366,7 +366,7 @@
               <div class="vinyl-disc" id="vinylDisc" aria-hidden="true">
                 <div class="vinyl-grooves"></div>
                 <div class="vinyl-label">
-                  <span>ENDURANCE</span>
+                  <span>HAIL MARY</span>
                   <small>AUDIO</small>
                 </div>
                 <div class="vinyl-spindle"></div>
@@ -483,58 +483,65 @@
     </section>
   </div>
 
-  <!-- ==================== PERSISTENT TARS COMPANION DOCK ==================== -->
-  <button class="tars-dock" id="tarsDock" type="button" aria-label="Open TARS Tactical Console" aria-expanded="false">
-    <div class="tars-dock-model" id="tarsDockModel"></div>
-    <div class="tars-dock-meta">
-      <div class="tars-dock-head">
-        <strong>TARS</strong>
-        <span class="tars-state-dot" aria-hidden="true"></span>
-      </div>
-      <small id="tarsDockStatus">Standing by.</small>
+  <!-- ==================== ATLAS — PERSISTENT 3D COMPANION ==================== -->
+  <div class="atlas-dock" id="atlasDock" role="button" tabindex="0" aria-label="Open ATLAS companion bay" aria-expanded="false">
+    <div class="atlas-dock-stage" id="atlasDockHost"></div>
+    <div class="atlas-dock-meta">
+      <div class="atlas-dock-head"><span class="atlas-led" aria-hidden="true"></span><strong>ATLAS</strong><em id="atlasDockState">IDLE</em></div>
+      <small id="atlasDockStatus">Standing by.</small>
     </div>
-  </button>
+  </div>
 
-  <aside class="tars-drawer" id="tarsDrawer" aria-label="TARS Tactical Interface" aria-hidden="true">
-    <div class="tars-drawer-head">
-      <div style="display:flex;align-items:center;gap:10px">
-        <span class="tars-state-dot" aria-hidden="true"></span>
-        <div>
-          <strong>TARS // ONBOARD AI</strong>
-          <small id="tarsScreenTag">MISSION CONTROL</small>
-        </div>
+  <aside class="atlas-bay" id="atlasBay" aria-label="ATLAS companion bay" aria-hidden="true">
+    <header class="atlas-bay-head">
+      <div>
+        <strong>ATLAS <span>// ONBOARD UNIT 04</span></strong>
+        <small id="atlasScreenTag">01 / MISSION CONTROL</small>
       </div>
-      <button class="btn ghost" id="tarsCloseBtn" type="button">CLOSE</button>
-    </div>
+      <button class="btn ghost" id="atlasCloseBtn" type="button">CLOSE</button>
+    </header>
 
-    <div class="tars-drawer-stage">
-      <div class="tars-drawer-model" id="tarsDrawerModel"></div>
-      <div class="tars-sliders">
-        <label>
-          <span>HUMOUR <b id="tarsHumourVal">65%</b></span>
-          <input type="range" id="tarsHumourSlider" min="0" max="100" step="5" value="65">
-        </label>
-        <label>
-          <span>HONESTY <b id="tarsHonestyVal">90%</b></span>
-          <input type="range" id="tarsHonestySlider" min="0" max="100" step="5" value="90">
-        </label>
+    <div class="atlas-bay-stage">
+      <div class="atlas-bay-host" id="atlasBayHost"></div>
+      <i class="hud-corner tl"></i><i class="hud-corner tr"></i><i class="hud-corner bl"></i><i class="hud-corner br"></i>
+      <div class="atlas-hud-top">
+        <span>STATE <b id="atlasStateReadout">IDLE</b></span>
+        <span>HUM <b id="atlasHumourReadout">65%</b> · HON <b id="atlasHonestyReadout">90%</b></span>
+      </div>
+      <div class="atlas-hud-hint">DRAG TO INSPECT · CLICK A MODULE · DOUBLE-CLICK TO RECONFIGURE</div>
+      <div class="atlas-caption" id="atlasCaption" aria-live="polite">
+        <span class="atlas-caption-who" id="atlasCaptionWho">ATLAS</span>
+        <p id="atlasCaptionText">Standing by.</p>
       </div>
     </div>
 
-    <div class="chat" id="chat"></div>
-
-    <div class="tars-quick-row">
-      <button class="btn ghost quick" data-q="What should I focus on today?">TODAY'S FOCUS</button>
-      <button class="btn ghost quick" data-q="How is my preparation going?">READINESS</button>
-      <button class="btn ghost quick" data-q="Help me recover unfinished missions.">RECOVERY</button>
+    <div class="atlas-commands">
+      <button class="atlas-cmd" data-q="Brief me on today." type="button"><b>01</b>BRIEF ME</button>
+      <button class="atlas-cmd" data-q="What should I focus on today?" type="button"><b>02</b>WHAT NEXT</button>
+      <button class="atlas-cmd" data-q="When are my exams?" type="button"><b>03</b>EXAMS</button>
+      <button class="atlas-cmd" data-q="How is my preparation going?" type="button"><b>04</b>READINESS</button>
+      <button class="atlas-cmd" data-q="Help me recover unfinished missions." type="button"><b>05</b>RECOVERY</button>
+      <button class="atlas-cmd" data-q="tell me a joke" type="button"><b>06</b>MORALE</button>
     </div>
 
-    <div class="chat-compose">
-      <input class="input" id="chatInput" placeholder="Query TARS...">
-      <button class="btn primary" id="sendChat" type="button">SEND</button>
-      <button class="btn" id="voiceCommand" type="button" aria-pressed="false" title="Voice command">🎙</button>
+    <div class="atlas-console">
+      <button class="atlas-mic" id="voiceCommand" type="button" aria-pressed="false" title="Voice command">
+        <span class="atlas-mic-ring" aria-hidden="true"></span><span>TALK</span>
+      </button>
+      <div class="atlas-dials">
+        <label><span>HUMOUR</span><input type="range" id="tarsHumourSlider" min="0" max="100" step="5" value="65"><b id="tarsHumourVal">65%</b></label>
+        <label><span>HONESTY</span><input type="range" id="tarsHonestySlider" min="0" max="100" step="5" value="90"><b id="tarsHonestyVal">90%</b></label>
+      </div>
+      <div class="atlas-toggles">
+        <button class="btn ghost" id="atlasVoiceOut" type="button" aria-pressed="true">VOICE ON</button>
+        <button class="btn ghost" id="atlasKeyboardToggle" type="button" aria-pressed="false" title="Type a command instead">⌨</button>
+      </div>
     </div>
-    <small class="muted" id="voiceStatus" style="display:block;margin-top:6px;font-family:var(--mono);font-size:10px">VOICE STANDBY</small>
+    <div class="atlas-typeline hide" id="atlasTypeline">
+      <input class="input" id="chatInput" placeholder="Type a command, e.g. “take me to calendar”" autocomplete="off">
+      <button class="btn primary" id="sendChat" type="button">TRANSMIT</button>
+    </div>
+    <small class="atlas-voice-status" id="voiceStatus">VOICE STANDBY</small>
   </aside>
 </div>
 
@@ -554,7 +561,7 @@
     <div class="onboard">
       <div class="kicker">// IDENTIFICATION REQUIRED — STEP 01</div>
       <div class="panel onboard-card">
-        <div class="eyebrow">WELCOME TO THE ENDURANCE</div>
+        <div class="eyebrow">WELCOME ABOARD</div>
         <h2>Identify<br>yourself, pilot.</h2>
         <p class="small muted" style="max-width:520px">Your profile is stored strictly on this device in IndexedDB. No cloud account is required.</p>
         <div class="form-grid" style="margin-top:22px">
@@ -587,20 +594,20 @@
   </div>
 </div>
 
-<!-- ==================== ONE-TIME TARS INTRODUCTION OVERLAY ==================== -->
+<!-- ==================== ONE-TIME ATLAS INTRODUCTION OVERLAY ==================== -->
 <div id="tarsIntroOverlay" style="display:none;position:fixed;inset:0;z-index:26;background:rgba(5,6,8,0.96);overflow:auto">
   <div class="shell">
     <div class="tars-intro-card panel">
       <div class="tars-intro-visual" id="tarsIntroModel"></div>
       <div class="tars-intro-copy">
         <div class="kicker">// ONBOARD CREW BRIEFING — ONE-TIME INITIALISATION</div>
-        <h2>I am TARS.</h2>
+        <h2>I am ATLAS.</h2>
         <p>I am your onboard mission-control unit. I track your examination milestones, daily study objectives, archive materials, and session telemetry locally on this device.</p>
         <ul class="tars-intro-list">
           <li><b>Mission Control:</b> Daily priorities, countdowns, and your timestamp-backed study timer.</li>
           <li><b>Calendar &amp; Mission Log:</b> Plot exam dates, schedule study routes, and track completion.</li>
           <li><b>Mission Archive &amp; Music:</b> Store PDFs/notes offline with a dedicated reading timer, and play local audio across screens.</li>
-          <li><b>Persistent Presence:</b> I remain docked in the corner across all six stations. Click me anytime for a briefing or to adjust my humour setting.</li>
+          <li><b>Persistent Presence:</b> I hover in the lower-right bay on every station. Open my bay to talk, inspect me, or tune my humour and honesty.</li>
         </ul>
         <button class="btn primary" id="tarsIntroAckBtn" type="button">ENTER MISSION CONTROL ↗</button>
       </div>
