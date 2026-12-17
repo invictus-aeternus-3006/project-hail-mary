@@ -24,7 +24,9 @@ export function validCallsign(value: string): boolean {
   const n = value.trim();
   const low = n.toLowerCase();
   return (
-    /^[A-Za-z][A-Za-z0-9_-]{2,15}$/.test(n) &&
+    // any script's letters; spaces, dots, apostrophes, _ and - inside; 2–24 characters
+    /^[\p{L}][\p{L}\p{M}0-9 ._'’-]{1,23}$/u.test(n) &&
+    !/\s{2,}/.test(n) &&
     !/^([a-z0-9])\1+$/i.test(n) &&
     !/(.)\1{4,}/i.test(n) &&
     !BLOCKED_CALLSIGNS.has(low) &&

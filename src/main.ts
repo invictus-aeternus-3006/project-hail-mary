@@ -576,7 +576,7 @@ async function bootstrap(): Promise<void> {
     if (!validCallsign(name)) {
       if (err) {
         err.textContent =
-          'Please choose a name of 3–16 characters, beginning with a letter (letters, numbers, _ or -).';
+          'Please enter your name: 2 to 24 characters, beginning with a letter.';
         err.style.display = 'block';
       }
       return;
@@ -606,9 +606,12 @@ async function bootstrap(): Promise<void> {
 
     updateHeader();
     renderCompanionName();
-    if (!state.companionName) openNameModal();
-    else if (!state.tourDone) startTour();
-    else deliverTarsReturningGreeting();
+    // he forms from the stars first; the welcome follows once he is there
+    window.setTimeout(() => {
+      if (!state.companionName) openNameModal();
+      else if (!state.tourDone) startTour();
+      else deliverTarsReturningGreeting();
+    }, reduced ? 0 : 3000);
   });
 
   // stage values are stored as before; these are the names shown
@@ -2490,7 +2493,14 @@ async function bootstrap(): Promise<void> {
   audioEl.volume = 0.8;
   const audioQueue: LocalAudioTrack[] = [];
   let audioIndex = -1;
-  const songName = (name: string) => name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ');
+  /** A file name as a song title: no extension, no leading track number, no underscores. */
+  const songName = (name: string) =>
+    name
+      .replace(/\.[a-z0-9]{2,5}$/i, '')
+      .replace(/[_]+/g, ' ')
+      .replace(/^\s*(?:\d{1,3}|[A-D]\d{1,2})(?:\s*[-.)]\s*|\s+)(?=\S)/, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim() || name;
   const localLoaded = () => audioIndex >= 0 && !!audioQueue[audioIndex];
   const localPlaying = () => localLoaded() && !audioEl.paused;
   let musicHandle: DirHandle | null = null;
@@ -3081,7 +3091,7 @@ async function bootstrap(): Promise<void> {
 
     if (audioIndex >= 0 && audioQueue[audioIndex]) {
       if (titleEl) titleEl.textContent = songName(audioQueue[audioIndex].name);
-      if (metaEl) metaEl.textContent = isPlaying ? 'PLAYING FROM LOCAL DEVICE' : 'PAUSED';
+      if (metaEl) metaEl.textContent = isPlaying ? 'Now playing' : 'Paused';
     }
 
     if (queueEl) {
@@ -3219,7 +3229,10 @@ async function bootstrap(): Promise<void> {
   audioEl.addEventListener('pause', renderAudioUi);
   audioEl.addEventListener('ended', () => {
     if (audioIndex + 1 < audioQueue.length) playTrackAt(audioIndex + 1);
-    else renderAudioUi();
+    else {
+      renderAudioUi();
+      renderRecord();
+    }
   });
   audioEl.addEventListener('timeupdate', () => {
     const cur = $('audioCurrentTime');

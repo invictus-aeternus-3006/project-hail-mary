@@ -443,7 +443,7 @@ export function rankMatches<T>(query: string, items: readonly T[], text: (x: T) 
 
 /** What he can do, in his own words. */
 export const HELP_LINES = [
-  'Block days: “block 20–24 dec for maths”, “I’m busy on friday”, “unblock 22 dec”.',
+  'Reserve days: “reserve 20–24 dec for maths”, “I’m busy on friday”, “free up 22 dec”.',
   'Paste a study plan with one date per line and I’ll put every line on the calendar.',
   'Tasks: “add revise Laplace tomorrow 90 min”, “mark Laplace done”, “what’s due this week”.',
   'Exams: “my DSP exam is on 22 dec at 9:30 am”.',

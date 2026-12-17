@@ -8,8 +8,12 @@ describe('validation and date utilities', () => {
     expect(validCallsign('Ryland-1')).toBe(true);
     expect(validCallsign('admin')).toBe(false);
     expect(validCallsign('12345')).toBe(false);
-    expect(validCallsign('ab')).toBe(false);
+    expect(validCallsign('a')).toBe(false);
     expect(validCallsign('aaaaaa')).toBe(false);
+    expect(validCallsign('Riya Sharma')).toBe(true);
+    expect(validCallsign('Zoë')).toBe(true);
+    expect(validCallsign('Ab')).toBe(true);
+    expect(validCallsign(' 7up')).toBe(false);
   });
 
   it('escapes HTML special characters safely', () => {
