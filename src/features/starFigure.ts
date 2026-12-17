@@ -305,15 +305,21 @@ void main(){
   vec3 dir = hash3(aRand);
   p += dir * uScatter * (0.9 + aRand.w * 2.4) + vec3(0.0, uScatter * 0.25, 0.0);
 
-  // burst: from the black hole, out in a swirl, then home
-  float delay = aRand.x * 0.42 + (aPart > 1.5 ? 0.08 : 0.0);
-  float t = clamp((uBurst - delay) / 0.58, 0.0, 1.0);
-  float e = t * t * (3.0 - 2.0 * t);
-  vec3 swirl = vec3(cos(aRand.y * 6.283), sin(aRand.y * 6.283) * 0.6, sin(aRand.z * 6.283)) * (1.4 + aRand.z * 2.2);
-  vec3 p1 = uOrigin + swirl;
-  vec3 p2 = p + dir * (0.5 + aRand.w);
-  float it = 1.0 - e;
-  vec3 burstPos = it*it*it*uOrigin + 3.0*it*it*e*p1 + 3.0*it*e*e*p2 + e*e*e*p;
+  // entrance: one bright star splits into gold dust that flies out past the edges of the
+  // screen, then the dust sweeps back in and settles into him
+  float delay = aRand.x * 0.12;
+  float t = clamp((uBurst - delay) / 0.88, 0.0, 1.0);
+  // outward across the screen and slightly away from you, so the dust stays fine
+  // (direction is independent of launch delay, so the star bursts evenly all round)
+  float ang = fract(aRand.y * 7.31 + aRand.z * 3.17) * 6.2832;
+  vec3 fly = normalize(vec3(cos(ang), sin(ang) * 0.8, -0.25 * aRand.z));
+  vec3 far = uOrigin + fly * (4.2 + aRand.w * 3.0);           // well beyond the frame
+  float o = clamp(t / 0.32, 0.0, 1.0);
+  o = 1.0 - (1.0 - o) * (1.0 - o) * (1.0 - o);                 // shoot out fast, slow at the edge
+  float bk = clamp((t - 0.33 - aRand.y * 0.1) / 0.57, 0.0, 1.0);
+  float e = bk * bk * (3.0 - 2.0 * bk);                         // ease back home
+  vec3 curl = vec3(-fly.y, fly.x, 0.0) * sin(e * 3.1416) * (0.5 + aRand.z * 0.6);
+  vec3 burstPos = (bk <= 0.0) ? mix(uOrigin, far, o) : mix(far, p, e) + curl;
   p = mix(burstPos, p, step(0.999, uBurst));
 
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -322,7 +328,7 @@ void main(){
   float sz = uSize * (0.6 + aRand.y * 0.8);
   if (isEye > 0.5) sz *= 1.45;
   float inFlight = (1.0 - e) * step(0.001, t);
-  sz *= 1.0 + inFlight * 0.8;
+  sz *= 1.0 + inFlight * 0.15;
   gl_PointSize = sz * uPR * (10.0 / -mv.z);
 
   // the chest runs off into darkness below the frame
@@ -346,10 +352,10 @@ void main(){
   a *= (1.0 - drifter * cyc);
   a *= mix(1.0, 0.55, uScatter);
   a *= step(0.0001, t);                        // not yet launched → invisible
-  a *= 1.0 + inFlight * 1.6;                   // streaking stars burn brighter
+  a *= 1.0 + inFlight * 0.5;                   // travelling dust glows a little
   if (aPart < 2.5) a *= max(0.0, 1.0 + glow);
   vAlpha = a;
-  vHeat = isEye > 0.5 ? 0.35 + iris * 0.65 : aRand.z * 0.35 + rim * 0.45 + spill * 0.8 + inFlight * 0.6 + clamp(glow * 0.35, 0.0, 0.5);
+  vHeat = isEye > 0.5 ? 0.35 + iris * 0.65 : aRand.z * 0.35 + rim * 0.45 + spill * 0.8 + inFlight * 0.1 + clamp(glow * 0.35, 0.0, 0.5);
 }
 `;
 
@@ -494,10 +500,10 @@ export function createStarFigure(
     camera.updateProjectionMatrix();
     uniforms.uPR.value = renderer.getPixelRatio() * (h / 820);
 
-    // where the burst starts: the black hole's screen point, pushed far back
+    // where the entrance starts: one bright star at that screen point, just in front of him
     const ndc = new THREE.Vector3(opts.origin[0], opts.origin[1], 0.5).unproject(camera);
     const dir = ndc.sub(camera.position).normalize();
-    const t = (-9 - camera.position.z) / dir.z;
+    const t = (0.2 - camera.position.z) / dir.z;
     uniforms.uOrigin.value.copy(camera.position).addScaledVector(dir, t);
 
     measure();
@@ -597,7 +603,7 @@ export function createStarFigure(
 
     // burst progress
     if (Number.isFinite(burstStart)) {
-      const b = burstStart < 0 ? 1 : Math.min(1, (now - burstStart) / 3400);
+      const b = burstStart < 0 ? 1 : Math.min(1, (now - burstStart) / 4200);
       uniforms.uBurst.value = b;
     }
     const formed = uniforms.uBurst.value >= 1;

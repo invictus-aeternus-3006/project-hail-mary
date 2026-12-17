@@ -272,58 +272,6 @@ a {
   white-space: nowrap;
 }
 
-/* Iris close transition */
-#irisClose {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  pointer-events: none;
-  opacity: 0;
-}
-
-#irisClose.active {
-  opacity: 1;
-}
-
-.iris-panel {
-  position: absolute;
-  background: #050608;
-  transition: transform 0.9s cubic-bezier(0.7, 0, 0.2, 1);
-}
-
-.iris-panel.top {
-  inset: 0 0 50% 0;
-  transform: translateY(-102%);
-  border-bottom: 1px solid rgba(229, 154, 60, 0.25);
-}
-
-.iris-panel.bottom {
-  inset: 50% 0 0 0;
-  transform: translateY(102%);
-  border-top: 1px solid rgba(229, 154, 60, 0.25);
-}
-
-.iris-panel.left {
-  inset: 0 50% 0 0;
-  transform: translateX(-102%);
-}
-
-.iris-panel.right {
-  inset: 0 0 0 50%;
-  transform: translateX(102%);
-}
-
-#irisClose.active .iris-panel {
-  transform: translate(0, 0);
-}
-
-#launchParticles {
-  position: fixed;
-  inset: 0;
-  z-index: 41;
-  pointer-events: none;
-}
-
 /* =====================================================================
    Intro readability: a soft dark scrim behind the copy + heavy text shadows
    ===================================================================== */

@@ -15,7 +15,7 @@ import {
 import { loadPreferences, savePreferences } from './storage/preferences';
 import { formatBytes, getStorageQuotaInfo, requestPersistentStorage } from './storage/quota';
 import { registerServiceWorker } from './pwa/registerSw';
-import { prefersReducedMotion, runParticleBurstSequence } from './features/particleSequence';
+import { prefersReducedMotion } from './features/particleSequence';
 import { mountGargantuaIntro, type GargantuaController } from './features/gargantuaIntro';
 import {
   answerTarsQuery,
@@ -321,7 +321,7 @@ async function bootstrap(): Promise<void> {
 
     // The companion: stars stream out of a flare where the intro's black hole was and form him
     initAtlas();
-    atlas?.burst(reduced ? 0 : 450);
+    atlas?.burst(reduced ? 0 : 860);
     // A Spotify login that finished during the intro is reported once he has formed
     if (spotifyLoginResult) {
       const note = spotifyLoginResult === 'ok' ? 'Spotify is linked. I can see what you are playing now.' : spotifyLoginResult;
@@ -353,28 +353,9 @@ async function bootstrap(): Promise<void> {
     if (launching) return;
     launching = true;
     const btn = $('enterBtn');
-    const iris = $('irisClose');
     btn?.setAttribute('disabled', 'true');
 
-    if (reduced) {
-      enterSpacecraft();
-      return;
-    }
-
-    const particleCanvas = $('launchParticles') as HTMLCanvasElement | null;
-    iris?.classList.add('active');
-    if (particleCanvas) {
-      runParticleBurstSequence({
-        canvas: particleCanvas,
-        particleCount: 420,
-        durationMs: 1050,
-        onComplete: enterSpacecraft,
-      });
-    } else {
-      window.setTimeout(() => {
-        enterSpacecraft();
-      }, 950);
-    }
+    enterSpacecraft();
   }
 
   $('enterBtn')?.addEventListener('click', launchMission);

@@ -309,12 +309,13 @@ body.captioning .home-name { opacity: 0; }
   opacity: 0;
   pointer-events: none;
 }
-.home-flare.go { animation: flare 2.8s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+.home-flare.go { animation: flare 1.9s cubic-bezier(0.3, 0.6, 0.2, 1) forwards; }
 @keyframes flare {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.05); }
-  14% { opacity: 1; transform: translate(-50%, -50%) scale(0.55); }
-  40% { opacity: 0.75; transform: translate(-50%, -50%) scale(0.8); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.02); }
+  22% { opacity: 1; transform: translate(-50%, -50%) scale(0.14); }   /* a bright star appears */
+  40% { opacity: 1; transform: translate(-50%, -50%) scale(0.12); }   /* holds, gathering */
+  48% { opacity: 1; transform: translate(-50%, -50%) scale(0.5); }    /* splits */
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.1); }
 }
 
 /* undo: offered for 15 s after he changes your plan */
