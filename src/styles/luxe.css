@@ -219,3 +219,10 @@ input[type='file'].input { padding: 10px 0; font: 300 13px var(--sans); }
 .record-gap { margin-top: 18px; }
 
 .music-folder { margin: 16px 0 0; font: italic 400 16px/1.4 var(--serif); color: var(--lx-ivory-soft, #bdb3a2); }
+
+/* ---------- install ---------- */
+.install-modal { max-width: 480px; }
+.install-lead { font: italic 400 18px/1.45 var(--serif); color: var(--lx-gold-hi, #f6dfba); margin: 0 0 14px; }
+.install-steps { margin: 0 0 16px; padding-left: 22px; display: grid; gap: 10px; color: #e9e2d4; font: 300 14px/1.5 var(--sans); }
+.install-steps li::marker { color: var(--lx-gold, #e9c08a); font-family: var(--serif); }
+.install-steps b { font-weight: 500; color: #fff1d8; }

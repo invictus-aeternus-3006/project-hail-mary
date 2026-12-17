@@ -2,11 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>Project Hail Mary</title>
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="./icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hail Mary">
+<script>
+  // the browser may offer installation before the app has loaded: keep the offer
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__installPrompt = e; });
+</script>
 </head>
 <body>
 
@@ -482,6 +491,13 @@
           </div>
 
           <div class="divider"></div>
+          <h3 class="sub-h">Install</h3>
+          <p class="small muted" id="installStatus">Keep the app on this laptop or phone, with its own icon, working offline.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" id="installOpen" type="button">Install on this device</button>
+          </div>
+
+          <div class="divider"></div>
           <h3 class="sub-h">Your phone</h3>
           <p class="small muted">Carry your plan to your phone, or bring it back, with no account and no server. Whatever arrives is merged: newer edits win and nothing is lost. Study files stay in the folder linked on each device.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -609,6 +625,20 @@
     <div class="modal-actions">
       <button class="btn ghost" id="cancelTask">CANCEL</button>
       <button class="btn primary" id="saveTask">Add</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-back" id="installModal">
+  <div class="modal install-modal">
+    <div class="kicker">Keep it on this device</div>
+    <h3>Install Project Hail Mary</h3>
+    <p class="install-lead" id="installLead">It opens in its own window with its own icon, and works with no connection.</p>
+    <ol class="install-steps" id="installSteps"></ol>
+    <p class="small muted" id="installNote"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="installClose" type="button">Close</button>
+      <button class="btn primary hide" id="installNow" type="button">Install now</button>
     </div>
   </div>
 </div>

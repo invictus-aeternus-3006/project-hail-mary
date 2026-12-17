@@ -3144,6 +3144,76 @@ async function bootstrap(): Promise<void> {
     showToast('Your data has been exported.');
   });
 
+  // ---------- installing the app (a home-screen / desktop app, offline) ----------
+  type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+  let installPrompt: InstallPrompt | null = (window as Window & { __installPrompt?: InstallPrompt }).__installPrompt ?? null;
+  const isInstalled = () =>
+    matchMedia('(display-mode: standalone)').matches ||
+    matchMedia('(display-mode: window-controls-overlay)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const platform = (): 'ios' | 'android' | 'desktop' => {
+    const ua = navigator.userAgent;
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    return 'desktop';
+  };
+  function renderInstall(): void {
+    const installed = isInstalled();
+    $('introInstall')?.classList.toggle('hide', installed);
+    const status = $('installStatus');
+    if (status)
+      status.textContent = installed
+        ? 'Installed: you are using the app itself. It works with no connection.'
+        : 'Keep the app on this laptop or phone, with its own icon, working offline.';
+    $('installOpen')?.classList.toggle('hide', installed);
+  }
+  function openInstall(): void {
+    if (installPrompt) {
+      const p = installPrompt;
+      installPrompt = null;
+      void p.prompt();
+      void p.userChoice.then((c) => {
+        if (c.outcome === 'accepted') showToast('Installed. Look for Project Hail Mary among your apps.');
+        renderInstall();
+      });
+      return;
+    }
+    const steps = $('installSteps');
+    const note = $('installNote');
+    const plat = platform();
+    const lines =
+      plat === 'ios'
+        ? ['Open this page in <b>Safari</b>.', 'Tap the <b>Share</b> button (the square with an arrow).', 'Choose <b>Add to Home Screen</b>, then <b>Add</b>.']
+        : plat === 'android'
+          ? ['Open this page in <b>Chrome</b>.', 'Tap the <b>⋮</b> menu, top right.', 'Choose <b>Install app</b> (or <b>Add to Home screen</b>).']
+          : [
+              'Use <b>Chrome</b> or <b>Edge</b>.',
+              'Click the <b>install</b> icon at the right end of the address bar (a screen with a down arrow).',
+              'Or open the <b>⋮</b> / <b>…</b> menu and choose <b>Install Project Hail Mary</b> (in Chrome, under <i>Cast, save and share</i>; in Edge, under <i>Apps</i>).',
+            ];
+    if (steps) steps.innerHTML = lines.map((l) => `<li>${l}</li>`).join('');
+    const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+    if (note)
+      note.textContent = local
+        ? 'This copy runs from this computer only. To install on your phone, open the app’s online address there (see Publishing in the docs folder); then dock your plan across.'
+        : 'Your plan stays on each device. Use Settings, Your phone, to carry it between them.';
+    $('installNow')?.classList.toggle('hide', true);
+    $('installModal')?.classList.add('open');
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e as InstallPrompt;
+    renderInstall();
+  });
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    renderInstall();
+  });
+  $('introInstall')?.addEventListener('click', openInstall);
+  $('installOpen')?.addEventListener('click', openInstall);
+  $('installClose')?.addEventListener('click', () => $('installModal')?.classList.remove('open'));
+  renderInstall();
+
   // ---------- docking: sending ----------
   const deviceKind = () => (matchMedia('(pointer: coarse)').matches && innerWidth < 900 ? 'phone' : 'laptop');
   let dockTimer = 0;
