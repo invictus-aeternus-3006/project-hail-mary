@@ -1,14 +1,15 @@
 /**
- * Gargantua Cinematic Intro — WebGL2/WebGL1 Ray-Bent Accretion Disc & Event Horizon
+ * Cinematic black-hole intro — real-time geodesic ray tracer (WebGL).
  *
- * Implements Option C:
- *   1. Opens into deep darkness
- *   2. Accretion disc & lensed upper/lower arcs emerge around the event horizon
- *   3. Camera approaches Gargantua smoothly
- *   4. Settles into a continuously animated Gargantua background
- *   5. Reveals PROJECT HAIL MARY branding and integrated launch control
+ * Every pixel traces a light ray backwards through Schwarzschild spacetime:
+ * rays bend around the hole, cross a thin Keplerian accretion disc (blackbody
+ * colour, Doppler beaming, gravitational redshift) and finally sample a lensed
+ * star field. The hidden far side of the disc appears above and below the
+ * shadow purely as a consequence of the integration.
  *
- * Includes a 2D Canvas fallback if WebGL is unavailable, and respects prefers-reduced-motion.
+ * Sequence: darkness -> stars -> disc ignites from the inside out while the
+ * camera pushes in -> settles into a slow, continuous drift.
+ * Adaptive render scale keeps it smooth; 2D canvas fallback if WebGL fails.
  */
 
 const VERTEX_SHADER = `
@@ -26,173 +27,212 @@ precision highp float;
 varying vec2 v_uv;
 uniform vec2 u_res;
 uniform float u_time;
-uniform float u_reveal;    // 0.0 -> 1.0 (darkness to full reveal)
-uniform float u_approach;  // 0.0 -> 1.0 (camera push-in)
-uniform float u_reduced;   // 1.0 if reduced motion
+uniform float u_reveal;    // 0 -> 1 : darkness to full ignition
+uniform float u_approach;  // 0 -> 1 : camera push-in
+uniform float u_reduced;   // 1 if reduced motion
 
-// Hash & 2D value noise for volumetric plasma & subtle cosmic dust
-float hash(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+/*
+ * Schwarzschild black hole, geometric units with Rs = 1.
+ * Photon paths are integrated with the exact null-geodesic acceleration
+ *   a = -1.5 * h^2 * x / |x|^5     (h = |x cross v|, conserved)
+ * Photon sphere r = 1.5, ISCO r = 3. The thin accretion disc lies in y = 0.
+ */
+
+const float DISC_IN = 3.0;
+const float DISC_OUT = 13.5;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
-
-float noise(vec2 p) {
+float hash13(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+vec3 hash33(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+float vnoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = hash(i);
-  float b = hash(i + vec2(1.0, 0.0));
-  float c = hash(i + vec2(0.0, 1.0));
-  float d = hash(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+             mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-
 float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
-  mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+  mat2 m = mat2(0.8, -0.6, 0.6, 0.8);
   for (int i = 0; i < 5; i++) {
-    v += a * noise(p);
-    p = rot * p * 2.03 + vec2(17.1, 31.7);
+    v += a * vnoise(p);
+    p = m * p * 2.02 + 7.3;
     a *= 0.5;
   }
   return v;
 }
 
-// Compute swirling accretion plasma brightness & temperature at polar/radial coords
-vec3 accretionColor(float r, float angle, float t, float doppler) {
-  // Innermost stable circular orbit (ISCO) around 1.05, outer edge ~3.4
-  float inner = smoothstep(0.96, 1.18, r);
-  float outer = 1.0 - smoothstep(1.9, 3.6, r);
-  float radial = inner * outer;
+// Planckian locus approximation (Kelvin -> linear RGB)
+vec3 blackbody(float K) {
+  float t = clamp(K, 1000.0, 40000.0) / 100.0;
+  vec3 c;
+  c.r = t <= 66.0 ? 1.0 : clamp(1.292936 * pow(max(t - 60.0, 1e-3), -0.1332047), 0.0, 1.0);
+  c.g = t <= 66.0 ? clamp(0.3900816 * log(t) - 0.6318414, 0.0, 1.0)
+                  : clamp(1.1298909 * pow(max(t - 60.0, 1e-3), -0.0755148), 0.0, 1.0);
+  c.b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : clamp(0.5432068 * log(max(t - 10.0, 1e-3)) - 1.1962541, 0.0, 1.0));
+  return pow(c, vec3(2.2)); // to linear
+}
 
-  // Keplerian differential rotation: inner orbits faster
-  float speed = 0.42 / pow(max(r, 0.7), 1.35);
-  float swirlAngle = angle + t * speed * (1.0 - 0.65 * u_reduced);
-
-  // Concentric plasma rings + turbulent filaments
-  float rings = 0.55 + 0.45 * sin(r * 18.0 - t * 0.6 + fbm(vec2(r * 3.5, swirlAngle * 2.0)) * 4.5);
-  float filaments = fbm(vec2(r * 5.0 - t * 0.15, swirlAngle * 4.0 + r * 2.2));
-  float fine = fbm(vec2(r * 11.0, swirlAngle * 8.0 - t * 0.3));
-
-  float density = radial * (0.45 + 0.55 * rings) * (0.5 + 0.85 * filaments) * (0.7 + 0.4 * fine);
-
-  // Hot white-gold near photon sphere, burnt orange/amber further out
-  float heat = clamp((2.2 - r) * 0.75 + filaments * 0.35 + doppler * 0.25, 0.0, 1.0);
-  vec3 coolAmber = vec3(0.55, 0.18, 0.03);
-  vec3 warmOrange = vec3(0.95, 0.48, 0.10);
-  vec3 brightGold = vec3(1.00, 0.82, 0.48);
-  vec3 whiteHot = vec3(1.00, 0.96, 0.88);
-
-  vec3 col = mix(coolAmber, warmOrange, smoothstep(0.0, 0.45, heat));
-  col = mix(col, brightGold, smoothstep(0.4, 0.78, heat));
-  col = mix(col, whiteHot, smoothstep(0.75, 1.0, heat));
-
-  // Relativistic Doppler beaming (approaching side brighter)
-  float beam = mix(0.72, 1.38, doppler);
-  return col * density * beam;
+// Deep-sky background seen along an (already lensed) escape direction
+vec3 sky(vec3 d) {
+  vec3 col = vec3(0.0);
+  // Star layers
+  for (int L = 0; L < 3; L++) {
+    float s = L == 0 ? 90.0 : (L == 1 ? 190.0 : 380.0);
+    vec3 q = d * s;
+    vec3 cell = floor(q);
+    float h = hash13(cell);
+    float thresh = L == 0 ? 0.985 : (L == 1 ? 0.975 : 0.965);
+    if (h > thresh) {
+      vec3 jitter = hash33(cell) * 0.6 + 0.2;
+      float dist = length(fract(q) - jitter);
+      float mag = pow((h - thresh) / (1.0 - thresh), 2.2);
+      float core = exp(-dist * dist * (L == 0 ? 55.0 : 90.0));
+      float temp = mix(3200.0, 11000.0, hash13(cell + 17.0));
+      col += blackbody(temp) * core * mag * (L == 0 ? 6.0 : (L == 1 ? 2.6 : 1.2));
+    }
+  }
+  // Faint galactic band with dust lanes (tilted plane)
+  vec3 gN = normalize(vec3(0.42, 0.86, -0.28));
+  float b = dot(d, gN);
+  vec2 gp = vec2(atan(d.z, d.x) * 2.2, b * 9.0);
+  float band = exp(-b * b * 14.0);
+  float clouds = fbm(gp * 1.6);
+  float dust = smoothstep(0.45, 0.75, fbm(gp * 3.1 + 4.0));
+  vec3 milky = mix(vec3(0.55, 0.50, 0.46), vec3(0.75, 0.62, 0.48), clouds);
+  col += milky * band * clouds * (1.0 - 0.75 * dust) * 0.055;
+  // Ultra-faint unresolved background
+  col += vec3(0.004, 0.005, 0.007);
+  return col;
 }
 
 void main() {
-  // Normalized aspect-corrected coordinates centered on Gargantua
-  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
+  float motion = 1.0 - u_reduced;
+  float t = u_time;
 
-  // Subtle camera approach & gentle settled drift
-  float zoom = mix(1.48, 0.94, u_approach);
-  vec2 drift = vec2(
-    sin(u_time * 0.08) * 0.015,
-    cos(u_time * 0.06) * 0.010
-  ) * (1.0 - u_reduced);
-  vec2 p = uv * zoom + drift;
+  // ---------------- Camera ----------------
+  float dist = mix(58.0, 31.0, u_approach);
+  float elev = mix(0.05, 0.135, u_approach) + sin(t * 0.07) * 0.006 * motion;
+  float azim = -0.55 + t * 0.006 * motion;
+  vec3 ro = dist * vec3(cos(elev) * sin(azim), sin(elev), cos(elev) * cos(azim));
+  vec3 target = vec3(0.0, 0.9, 0.0);
+  vec3 fw = normalize(target - ro);
+  vec3 rt = normalize(cross(fw, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(rt, fw);
+  // subtle roll
+  float roll = -0.045;
+  vec3 rt2 = rt * cos(roll) + up * sin(roll);
+  vec3 up2 = up * cos(roll) - rt * sin(roll);
+  float focal = 1.55;
+  vec3 rd = normalize(fw * focal + rt2 * uv.x + up2 * uv.y);
 
-  // Slight tilt of the equatorial disc for cinematic Interstellar framing
-  float tilt = 0.055;
-  mat2 tiltMat = mat2(cos(tilt), -sin(tilt), sin(tilt), cos(tilt));
-  p = tiltMat * p;
+  // ---------------- Geodesic integration ----------------
+  vec3 p = ro;
+  vec3 v = rd;
+  vec3 hv = cross(p, v);
+  float h2 = dot(hv, hv);
 
-  float r = length(p);
-  float angle = atan(p.y, p.x);
+  vec3 col = vec3(0.0);
+  float trans = 1.0;
+  bool captured = false;
 
-  // Event horizon shadow radius (with gravitational lensing apparent expansion)
-  float shadowR = 0.38;
+  float ignite = smoothstep(0.18, 1.0, u_reveal);
+  float igniteR = mix(DISC_IN - 1.0, DISC_OUT + 2.0, ignite);
+  vec3 discCol = vec3(0.0);
 
-  // Gravitational deflection: rays passing near shadowR bend around the black hole
-  // creating the iconic upper and lower lensed Einstein-ring arcs of the back of the disc
-  vec3 color = vec3(0.0);
+  for (int i = 0; i < 260; i++) {
+    float r = length(p);
+    float dt = clamp(0.085 * (r - 0.9), 0.025, 2.5);
+    vec3 a = -1.5 * h2 * p / pow(r, 5.0);
+    vec3 pn = p + v * dt + 0.5 * a * dt * dt;
+    v += a * dt;
 
-  // 1. Deep-space background stars (subtle, sparse, bent near the shadow)
-  float starMask = smoothstep(shadowR * 1.02, shadowR * 1.45, r);
-  vec2 lensedUv = p * (1.0 + 0.14 / max(r * r, 0.08));
-  float starCell = hash(floor(lensedUv * 180.0));
-  float starBright = smoothstep(0.9965, 1.0, starCell) * starMask * 0.65;
-  color += vec3(0.95, 0.92, 0.86) * starBright * u_reveal;
+    // Volumetric haze hugging the disc plane (soft glow without a bloom pass)
+    float rxz = length(pn.xz);
+    float haze = exp(-abs(pn.y) * 3.0) * smoothstep(DISC_OUT + 4.0, DISC_IN, rxz) * smoothstep(1.2, DISC_IN, rxz);
+    col += trans * vec3(1.0, 0.55, 0.22) * haze * dt * 0.006 * ignite;
 
-  // 2. Relativistic Doppler factor (left side approaching, right side receding)
-  float doppler = clamp(0.5 - p.x * 0.55, 0.0, 1.0);
+    // Disc crossing
+    if (p.y * pn.y < 0.0) {
+      float f = p.y / (p.y - pn.y);
+      vec3 c = mix(p, pn, f);
+      float rc = length(c.xz);
+      if (rc > DISC_IN && rc < DISC_OUT) {
+        // Keplerian rotation for texture (inner rings faster)
+        float omega = 0.9 / pow(rc, 1.5);
+        float ang = -t * omega * (0.15 + 0.85 * motion);
+        mat2 R = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
+        vec2 q = R * c.xz;
+        float phi = atan(q.y, q.x);
 
-  // 3. Gravitationally lensed upper & lower arcs (light from behind the black hole bent over & under)
-  // Upper arc is brighter & slightly thicker; lower arc is narrower (matching Interstellar's inclined view)
-  float arcDist = abs(r - shadowR * 1.06);
-  float upperBias = smoothstep(-0.08, 0.25, p.y);
-  float lowerBias = smoothstep(0.08, -0.30, p.y);
+        // Novikov–Thorne-like temperature profile, peak near r ~ 4
+        float prof = pow(rc / DISC_IN, -0.75) * pow(max(1.0 - sqrt(DISC_IN / rc), 0.0), 0.25);
+        prof /= 0.488;
 
-  float upperArcWidth = mix(0.022, 0.11, upperBias);
-  float lowerArcWidth = mix(0.016, 0.065, lowerBias);
+        // Turbulent structure: spiral streaks + fine rings
+        float streak = fbm(vec2(log(rc) * 9.0, phi * 3.0 + log(rc) * 2.5));
+        float clump = fbm(q * 0.9 + 3.1);
+        float rings = 0.86 + 0.14 * sin(rc * 4.5 + streak * 7.0);
+        float dens = (0.2 + 1.05 * smoothstep(0.22, 0.78, streak)) * (0.6 + 0.55 * clump) * rings;
+        dens *= smoothstep(DISC_IN, DISC_IN + 0.3, rc) * (1.0 - smoothstep(DISC_OUT - 7.0, DISC_OUT, rc));
 
-  float upperArc = exp(-pow(max(r - shadowR * 1.04, 0.0) / upperArcWidth, 1.65)) * upperBias * step(shadowR * 0.985, r);
-  float lowerArc = exp(-pow(max(r - shadowR * 1.03, 0.0) / lowerArcWidth, 1.75)) * lowerBias * step(shadowR * 0.985, r);
+        // Relativistic Doppler + gravitational redshift
+        vec3 vel = normalize(vec3(-c.z, 0.0, c.x));
+        float beta = clamp(sqrt(0.5 / (rc - 1.0)), 0.0, 0.7);
+        float gamma = inversesqrt(1.0 - beta * beta);
+        float delta = 1.0 / (gamma * (1.0 - beta * dot(vel, -normalize(v))));
+        float g = delta * sqrt(1.0 - 1.0 / rc);
 
-  float arcNoise = fbm(vec2(r * 14.0, angle * 3.0 - u_time * 0.35 * (1.0 - u_reduced)));
-  vec3 lensedGlow = accretionColor(1.12 + (r - shadowR) * 2.8, angle + 1.57, u_time, doppler);
-  color += lensedGlow * (upperArc * 1.35 + lowerArc * 0.85) * (0.65 + 0.55 * arcNoise);
+        float T = 4300.0 * pow(prof, 0.35) * g;
+        float I = prof * pow(g, 3.0) * dens;
 
-  // 4. Crisp Photon Ring around the event horizon
-  float photonRing = exp(-abs(r - shadowR * 1.005) * 68.0) * step(shadowR * 0.98, r);
-  color += vec3(1.0, 0.90, 0.72) * photonRing * (0.85 + 0.35 * doppler) * 1.25;
+        float gate = 1.0 - smoothstep(igniteR - 2.5, igniteR, rc);
+        float alpha = clamp(dens * prof * 0.75, 0.0, 0.9) * gate;
+        vec3 e = blackbody(T) * I * 2.4 * gate;
+        col += trans * e * alpha;
+        trans *= 1.0 - alpha;
+      }
+    }
 
-  // 5. Equatorial Accretion Disc (foreground horizontal plane crossing in front of the shadow)
-  // Compressed vertically due to inclination (~8 degrees)
-  float discY = p.y * 7.8;
-  float discR = length(vec2(p.x, discY)) / 0.42;
-  float discPlane = exp(-abs(p.y) * mix(13.0, 22.0, smoothstep(0.3, 1.4, abs(p.x))));
+    p = pn;
+    float rn = length(p);
+    if (rn < 1.0) { captured = true; break; }
+    if (rn > 70.0 && dot(p, v) > 0.0) break;
+    if (trans < 0.01) break;
+  }
 
-  // Foreground occlusion: front half of disc passes IN FRONT of the black hole shadow;
-  // back half is hidden behind the shadow (and instead appears as the lensed arcs above!)
-  float inFrontOfShadow = smoothstep(0.04, -0.04, p.y) * smoothstep(0.0, 0.16, abs(p.y) + 0.08);
-  float outsideShadow = smoothstep(shadowR * 0.98, shadowR * 1.05, r);
-  float discMask = max(outsideShadow, inFrontOfShadow);
+  if (!captured) {
+    float starsIn = smoothstep(0.0, 0.35, u_reveal);
+    col += trans * sky(normalize(v)) * starsIn;
+  }
 
-  float discAngle = atan(discY, p.x);
-  vec3 eqDisc = accretionColor(discR, discAngle, u_time, doppler);
-  color += eqDisc * discPlane * discMask * 1.55;
+  // ---------------- Film response ----------------
+  col *= 1.05;
+  // ACES (Narkowicz)
+  col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+  col = pow(col, vec3(1.0 / 2.2));
+  // Lens vignette + darkness-to-reveal fade
+  float vig = smoothstep(1.25, 0.35, length(uv * vec2(0.85, 1.0)));
+  col *= mix(0.55, 1.0, vig);
+  col *= smoothstep(0.0, 0.12, u_reveal);
+  // Dither / grain
+  col += (hash12(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) * 0.012;
 
-  // 6. Volumetric atmospheric bloom & soft golden halo around Gargantua
-  float halo = exp(-max(r - shadowR, 0.0) * 3.2) * step(shadowR * 0.96, r);
-  color += vec3(0.95, 0.52, 0.14) * halo * 0.14;
-
-  // 7. Enforce pitch-black Event Horizon interior (except where foreground disc crosses in front)
-  float horizonMask = smoothstep(shadowR * 0.97, shadowR * 1.005, r);
-  float frontDiscAlpha = clamp(dot(eqDisc * discPlane * inFrontOfShadow * 1.55, vec3(0.33)), 0.0, 1.0);
-  color = mix(color * frontDiscAlpha, color, horizonMask);
-
-  // 8. Subtle cosmic dust motes drifting in deep space
-  vec2 dustUv = uv * 6.0 + vec2(u_time * 0.012, -u_time * 0.008) * (1.0 - u_reduced);
-  float dust = smoothstep(0.992, 1.0, hash(floor(dustUv * 24.0))) * 0.25;
-  color += vec3(1.0, 0.78, 0.45) * dust * (1.0 - smoothstep(0.0, 0.8, r));
-
-  // 9. Reveal progression (starts from darkness, builds horizon & disc smoothly)
-  float revealCurve = smoothstep(0.0, 1.0, u_reveal);
-  color *= revealCurve;
-
-  // Subtle filmic tone-mapping & vignette
-  color = color / (color + vec3(0.85));
-  color = pow(max(color, 0.0), vec3(0.92));
-
-  float vig = 1.0 - smoothstep(0.55, 1.35, length(uv));
-  color *= mix(0.65, 1.0, vig);
-
-  gl_FragColor = vec4(color, 1.0);
+  gl_FragColor = vec4(col, 1.0);
 }
 `;
 
@@ -207,7 +247,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string): We
   gl.shaderSource(shader, src);
   gl.compileShader(shader);
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    console.warn('Gargantua shader compile error:', gl.getShaderInfoLog(shader));
+    console.warn('Black-hole shader compile error:', gl.getShaderInfoLog(shader));
     gl.deleteShader(shader);
     return null;
   }
@@ -274,10 +314,15 @@ export function mountGargantuaIntro(
   const uApproach = gl.getUniformLocation(program, 'u_approach');
   const uReduced = gl.getUniformLocation(program, 'u_reduced');
 
+  // Ray tracing is per-pixel expensive: render below native resolution and let
+  // CSS upscale (the image is soft by nature). Scale adapts to frame time.
+  let renderScale = Math.min(window.devicePixelRatio || 1, 1.5) * 0.72;
+  let slowFrames = 0;
+  let fastFrames = 0;
+  let lastFrame = 0;
   const resize = () => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-    const w = Math.max(1, Math.floor(window.innerWidth * dpr));
-    const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+    const w = Math.max(1, Math.floor(window.innerWidth * renderScale));
+    const h = Math.max(1, Math.floor(window.innerHeight * renderScale));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -291,17 +336,34 @@ export function mountGargantuaIntro(
   const renderFrame = (now: number) => {
     if (destroyed) return;
     const elapsed = (now - startTime) / 1000;
+    if (lastFrame > 0) {
+      const ft = now - lastFrame;
+      if (ft > 26) slowFrames++;
+      else if (ft < 15) fastFrames++;
+      if (slowFrames > 20 && renderScale > 0.35) {
+        renderScale *= 0.82;
+        slowFrames = 0;
+        fastFrames = 0;
+        resize();
+      } else if (fastFrames > 120 && renderScale < 1.1) {
+        renderScale *= 1.1;
+        slowFrames = 0;
+        fastFrames = 0;
+        resize();
+      }
+    }
+    lastFrame = now;
 
     let reveal = 1.0;
     let approach = 1.0;
 
     if (!reducedMotion) {
       // Smooth ease-out reveal from 0.25s to 3.8s
-      const rT = Math.min(1, Math.max(0, (elapsed - 0.25) / 3.55));
+      const rT = Math.min(1, Math.max(0, (elapsed - 0.3) / 4.2));
       reveal = rT * rT * (3 - 2 * rT);
 
       // Smooth camera approach from 0.6s to 5.0s
-      const aT = Math.min(1, Math.max(0, (elapsed - 0.6) / 4.4));
+      const aT = Math.min(1, Math.max(0, (elapsed - 0.4) / 6.2));
       approach = 1 - Math.pow(1 - aT, 3);
     }
 
