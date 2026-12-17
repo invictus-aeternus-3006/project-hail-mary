@@ -17,11 +17,13 @@
     "@fontsource/jost": "^5.3.1",
     "@fontsource/pinyon-script": "^5.3.1",
     "@fontsource/special-elite": "^5.1.1",
+    "qrcode-generator": "^1.5.2",
     "three": "^0.171.0"
   },
   "devDependencies": {
     "@types/three": "^0.171.0",
     "fake-indexeddb": "^6.0.0",
+    "jsqr": "^1.4.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.3",
     "vitest": "^2.1.8"

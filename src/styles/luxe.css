@@ -166,3 +166,17 @@ input[type='file'].input { padding: 10px 0; font: 300 13px var(--sans); }
 /* Settings: no control-room grid or scan line behind the title */
 #page-systems .page-head { background: none; -webkit-mask: none; mask: none; overflow: visible; padding: 0 0 22px; }
 #page-systems .page-head::before { content: none; }
+
+/* ---------- the dock code ---------- */
+.dock-modal { max-width: 440px; text-align: center; }
+.dock-modal .kicker { justify-content: center; }
+.dock-card {
+  margin: 8px auto 18px;
+  width: min(320px, 78vw);
+  padding: 14px;
+  border-radius: 6px;
+  background: #f6efe2;
+  box-shadow: 0 0 0 1px rgba(233, 192, 138, 0.6), 0 0 0 7px rgba(233, 192, 138, 0.08), 0 30px 80px -30px rgba(255, 180, 100, 0.55);
+}
+.dock-qr svg { display: block; width: 100%; height: auto; }
+.dock-step { font: italic 400 18px/1.35 var(--serif); color: var(--lx-gold-hi, #f6dfba); margin: 0 0 8px; }

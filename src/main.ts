@@ -28,6 +28,8 @@ import { createStarFigure, type FigureController, type FigureState, type FigureT
 import { HELP_LINES, parseCommand, rankMatches, type Command } from './features/commands';
 import { createNoisePlayer, NOISE_LABEL, type NoiseColor } from './features/noise';
 import { buildCalendar } from './features/ics';
+import qrcode from 'qrcode-generator';
+import { decodeDock, encodeDock, joinParts, makePayload, mergeDock, parsePart, splitParts, type DockPayload, type Part } from './features/dock';
 import {
   ensurePermission,
   entriesFromFileList,
@@ -214,7 +216,7 @@ async function bootstrap(): Promise<void> {
     archiveFiles = await idbGetAll<ArchiveFileMeta>(db, STORES.ARCHIVE_META);
     if (migration.migrated) {
       showToast(
-        `Migrated ${migration.tasksMigrated} missions and ${migration.examsMigrated} exams to IndexedDB.`
+        `Brought ${migration.tasksMigrated} agenda items and ${migration.examsMigrated} examinations into this version.`
       );
     }
   } catch (err) {
@@ -224,6 +226,50 @@ async function bootstrap(): Promise<void> {
 
   // If this load is Spotify's redirect back, finish the login (then clean the URL)
   const spotifyLoginResult = await spotifyCompleteLogin();
+
+  // ==================== DOCKING (phone ⇄ laptop, no server) ====================
+  /** Merges a dock into this device and keeps it; returns what to tell the user. */
+  async function applyDock(dock: DockPayload): Promise<string> {
+    const merged = mergeDock(state, sessions, dock);
+    const before = new Set(sessions.map((s) => s.id));
+    state = merged.state;
+    sessions = merged.sessions;
+    if (db) {
+      await saveMissionState(db, state);
+      for (const s of sessions) if (!before.has(s.id)) await idbPut(db, STORES.SESSIONS, s);
+    }
+    const { added, updated } = merged.report;
+    if (!added && !updated) return 'Docked. This device already had everything.';
+    const bits = [added && `${added} new`, updated && `${updated} updated`].filter(Boolean).join(', ');
+    return `Docked from your ${dock.from}: ${bits}. Your plan is the same on both now.`;
+  }
+  /** A scanned dock code opens the app with the data in the #fragment (never sent anywhere). */
+  async function receiveDockFromUrl(): Promise<string | null> {
+    const m = /^#dock=(.+)$/.exec(location.hash);
+    if (!m) return null;
+    history.replaceState(null, '', location.pathname + location.search);
+    const part = parsePart(decodeURIComponent(m[1]));
+    if (!part) return 'That dock code could not be read. Try the dock file instead.';
+    let parts: Part[] = [];
+    try {
+      parts = (JSON.parse(localStorage.getItem('dock-parts') || '[]') as Part[]).filter((p) => p.id === part.id);
+    } catch {
+      parts = [];
+    }
+    parts = [...parts.filter((p) => p.i !== part.i), part];
+    const whole = joinParts(parts);
+    if (!whole) {
+      localStorage.setItem('dock-parts', JSON.stringify(parts));
+      return `Code ${parts.length} of ${part.n} received. Scan the next one on your laptop.`;
+    }
+    localStorage.removeItem('dock-parts');
+    try {
+      return await applyDock(await decodeDock(whole));
+    } catch {
+      return 'That dock code was damaged in transit. Show it again and rescan.';
+    }
+  }
+  const dockNote = await receiveDockFromUrl();
 
   async function save(): Promise<void> {
     if (db) {
@@ -332,6 +378,12 @@ async function bootstrap(): Promise<void> {
     initAtlas();
     atlas?.burst(reduced ? 0 : 860);
     // A Spotify login that finished during the intro is reported once he has formed
+    if (dockNote) {
+      window.setTimeout(() => {
+        showToast(dockNote);
+        atlasSay(dockNote);
+      }, spotifyLoginResult ? 7000 : 3200);
+    }
     if (spotifyLoginResult) {
       const note = spotifyLoginResult === 'ok' ? 'Spotify is linked. I can see what you are playing now.' : spotifyLoginResult;
       window.setTimeout(() => {
@@ -884,6 +936,10 @@ async function bootstrap(): Promise<void> {
         if (res.result === 'nodevice') return 'Spotify needs to be open on one of your devices first. I opened it; ask me again once it is running.';
         return 'Spotify did not answer. I opened its search instead.';
       }
+      case 'dock':
+        showPage('systems');
+        await openDockCode();
+        return 'Scan this with your phone’s camera. Whatever is on your phone is kept; this only adds and updates.';
       case 'calendar': {
         perform('calendar');
         const n = exportCalendar();
@@ -2898,6 +2954,78 @@ async function bootstrap(): Promise<void> {
     a.click();
     URL.revokeObjectURL(url);
     showToast('Your data has been exported.');
+  });
+
+  // ---------- docking: sending ----------
+  const deviceKind = () => (matchMedia('(pointer: coarse)').matches && innerWidth < 900 ? 'phone' : 'laptop');
+  let dockTimer = 0;
+  function qrSvg(text: string): string {
+    const qr = qrcode(0, 'L');
+    qr.addData(text, 'Byte');
+    qr.make();
+    const n = qr.getModuleCount();
+    let d = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+    return `<svg viewBox="-4 -4 ${n + 8} ${n + 8}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect x="-4" y="-4" width="${n + 8}" height="${n + 8}" fill="#f6efe2"/><path d="${d}" fill="#0b0906"/></svg>`;
+  }
+  async function openDockCode(): Promise<void> {
+    const enc = await encodeDock(makePayload(state, sessions, deviceKind()));
+    const id = Math.random().toString(36).slice(2, 8);
+    const base = location.href.split('#')[0];
+    const codes = splitParts(enc, id).map((p) => `${base}#dock=${p}`);
+    const box = $('dockQr');
+    const step = $('dockStep');
+    let i = 0;
+    const show = () => {
+      if (box) box.innerHTML = qrSvg(codes[i]);
+      if (step) step.textContent = codes.length > 1 ? `Code ${i + 1} of ${codes.length}. Scan each one; they change on their own.` : 'Point your camera at the code and open the link it offers.';
+      i = (i + 1) % codes.length;
+    };
+    show();
+    window.clearInterval(dockTimer);
+    if (codes.length > 1) dockTimer = window.setInterval(show, 3200);
+    const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+    const hint = $('dockHint');
+    if (hint)
+      hint.textContent = local
+        ? 'This app is running at a private address your phone cannot open. Once it is online at its own address, this code opens it directly; until then, send a dock file instead.'
+        : 'The plan travels inside the link itself, after the # mark, which browsers never send to any server.';
+    $('dockModal')?.classList.add('open');
+  }
+  $('dockShow')?.addEventListener('click', () => void openDockCode());
+  $('dockClose')?.addEventListener('click', () => {
+    window.clearInterval(dockTimer);
+    $('dockModal')?.classList.remove('open');
+  });
+  $('dockSave')?.addEventListener('click', async () => {
+    const enc = await encodeDock(makePayload(state, sessions, deviceKind()));
+    const name = `hail-mary-${toIsoDate(new Date())}.hailmary`;
+    const file = new File([enc], name, { type: 'application/octet-stream' });
+    // on a phone, hand it to the share sheet (Nearby Share, AirDrop, a chat to yourself)
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: 'Project Hail Mary dock' });
+        return;
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+      }
+    }
+    saveFile(name, enc, 'application/octet-stream');
+    showToast('Dock file saved. Open it with this app on your other device.');
+  });
+  $('dockOpen')?.addEventListener('click', () => $('dockFile')?.click());
+  $('dockFile')?.addEventListener('change', async (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      const note = await applyDock(await decodeDock(await file.text()));
+      renderAll();
+      showToast(note);
+    } catch {
+      showToast('That file is not a dock from this app.');
+    }
   });
 
   $('importData')?.addEventListener('click', () => $('importFile')?.click());

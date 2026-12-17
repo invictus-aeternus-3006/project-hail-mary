@@ -465,6 +465,16 @@
           </div>
 
           <div class="divider"></div>
+          <h3 class="sub-h">Your phone</h3>
+          <p class="small muted">Carry your plan to your phone, or bring it back, with no account and no server. Whatever arrives is merged: newer edits win and nothing is lost. Study files stay in the folder linked on each device.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" id="dockShow" type="button">Show the dock code</button>
+            <button class="btn" id="dockSave" type="button">Send a dock file</button>
+            <button class="btn" id="dockOpen" type="button">Open a dock file</button>
+            <input type="file" id="dockFile" accept=".hailmary,application/octet-stream,text/plain" class="hide">
+          </div>
+
+          <div class="divider"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn ghost" id="localLogoutBtn">Switch profile</button>
             <button class="btn ghost" id="resetAll">Erase everything</button>
@@ -582,6 +592,19 @@
     <div class="modal-actions">
       <button class="btn ghost" id="cancelTask">CANCEL</button>
       <button class="btn primary" id="saveTask">Add</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-back" id="dockModal">
+  <div class="modal dock-modal">
+    <div class="kicker">Your phone</div>
+    <h3>Scan with your phone's camera</h3>
+    <div class="dock-card"><div class="dock-qr" id="dockQr" role="img" aria-label="Dock code"></div></div>
+    <p class="dock-step" id="dockStep"></p>
+    <p class="small muted" id="dockHint"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="dockClose" type="button">Close</button>
     </div>
   </div>
 </div>
