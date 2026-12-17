@@ -170,7 +170,9 @@ uniform float uTilt;      // -1 soft/drooping .. 1 keen (outer corners up)
 uniform vec2  uGaze;      // where the glowing iris sits inside each eye
 uniform float uPupil;     // iris size
 uniform float uScatter;
-uniform float uGather;    // 0..1: he pulls together into one bright star (before re-forming)
+uniform float uGather;
+uniform float uCamY;      // camera height and distance, to project a point onto his silhouette
+uniform float uCamZ;    // 0..1: he pulls together into one bright star (before re-forming)
 uniform float uSpeak;
 uniform float uMode;      // 0 none, 1 today, 2 plan, 3 files, 4 music, 5 progress, 6 systems
 uniform float uModeAmt;   // 0..1 blend into the topic animation
@@ -186,6 +188,19 @@ varying float vHeat;
 
 mat3 rotY(float a){ float c=cos(a), s=sin(a); return mat3(c,0.,-s, 0.,1.,0., s,0.,c); }
 mat3 rotX(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
+
+// 1 inside his outline (head, neck, shoulders, arms), as seen from the camera, softly edged
+float silhouette(vec2 q){
+  float head = 1.0 - smoothstep(0.9, 1.05, length(vec2(q.x / 0.37, (q.y - 1.1) / 0.45)));
+  float jaw = 1.0 - smoothstep(0.9, 1.05, length(vec2(q.x / 0.25, (q.y - 0.86) / 0.27)));
+  float neck = (1.0 - smoothstep(0.13, 0.17, abs(q.x))) * step(0.25, q.y) * (1.0 - step(0.95, q.y));
+  float ax = abs(q.x);
+  float sx = max(0.0, ax - 0.7);
+  float top = 0.11 + sqrt(max(0.0, 0.0625 - sx * sx)) - step(0.95, ax) * 1.0;
+  float half_w = 0.95 + max(0.0, 0.11 - q.y) * 0.17;
+  float body = (1.0 - smoothstep(top - 0.03, top + 0.02, q.y)) * (1.0 - smoothstep(half_w - 0.03, half_w + 0.02, ax));
+  return clamp(max(max(head, jaw), max(neck, body)), 0.0, 1.0);
+}
 
 vec3 hash3(vec4 r){ return normalize(vec3(r.x-0.5, r.y-0.5, r.z-0.5) + 1e-4); }
 
@@ -352,6 +367,13 @@ void main(){
   float iris = exp(-dot(id, id) / (0.00032 * uPupil * uPupil));
   float eyeA = min(1.0, uEyes) * ((0.26 + 0.2 * uWake) + iris * (0.3 + 0.6 * uWake));
   float a = (aPart > 2.5) ? eyeA : bright * chestFade * shell + spill * 0.45;
+  // performing stars that swing behind him are blocked by his body
+  float occ = 0.0;
+  if (p.z < -0.03) {
+    float sc = uCamZ / (uCamZ - p.z);
+    occ = silhouette(vec2(p.x * sc, uCamY + (p.y - uCamY) * sc));
+  }
+  a *= 1.0 - occ * clamp(recruit * amt * 1.5, 0.0, 1.0);
   a *= (1.0 - drifter * cyc);
   a *= mix(1.0, 0.55, uScatter);
   a *= step(0.0001, t);                        // not yet launched → invisible
@@ -467,6 +489,8 @@ export function createStarFigure(
     uPupil: { value: 1 },
     uScatter: { value: 0 },
     uGather: { value: 0 },
+    uCamY: { value: 0.9 },
+    uCamZ: { value: 4 },
     uSpeak: { value: 0 },
     uMode: { value: 0 },
     uModeAmt: { value: 0 },
@@ -510,6 +534,8 @@ export function createStarFigure(
     const dir = ndc.sub(camera.position).normalize();
     const t = (0.2 - camera.position.z) / dir.z;
     uniforms.uOrigin.value.copy(camera.position).addScaledVector(dir, t);
+    uniforms.uCamY.value = camera.position.y;
+    uniforms.uCamZ.value = camera.position.z;
 
     measure();
   }
@@ -538,6 +564,72 @@ export function createStarFigure(
   let pointer = { x: -1e4, y: -1e4, seen: false };
   let attendEl: HTMLElement | null = null;
   let attendGain = 1;
+  let attendUntil = 0;
+  const ATTEND_MS = 2600;
+  // how he reacts to the topic animation he is performing (computed each frame)
+  const react = { active: false, tx: 0, ty: 0.1, gx: 0, gy: 0, open: 0.85, smile: 0, tilt: 0, pupil: 1 };
+  function topicReaction(mode: number, t: number): void {
+    react.active = mode !== 0;
+    react.tx = 0;
+    react.ty = 0.04;
+    react.gx = 0;
+    react.gy = 0;
+    react.open = 0.9;
+    react.smile = 0;
+    react.tilt = 0;
+    react.pupil = 1;
+    if (mode === 1) {
+      // TODAY: eyes roll up and follow the clock hand sweeping round behind his head
+      const a = ((t / 12) % 1) * Math.PI * 2;
+      react.ty = -0.08;
+      react.gx = Math.sin(a) * 0.026;
+      react.gy = 0.008 + Math.cos(a) * 0.007;
+      react.open = 1.0;
+      react.tilt = 0.2;
+      react.pupil = 1.15;
+    } else if (mode === 2) {
+      // PLAN: head and eyes follow today's clump round the orbit (eyes alone while it is behind)
+      const a = t * 0.22;
+      const front = Math.max(0, Math.sin(a));
+      react.tx = Math.cos(a) * 0.38 * front;
+      react.gx = Math.cos(a) * 0.028;
+      react.gy = -0.004;
+      react.open = 1.0;
+      react.smile = 0.15;
+      react.pupil = 1.2;
+    } else if (mode === 3) {
+      // FILES: tracks the pages drifting past, curious
+      const ph = (t * 0.12) % 1;
+      const x = -2.4 + ph * 4.8;
+      react.tx = THREE.MathUtils.clamp(x / 2.4, -1, 1) * 0.42;
+      react.gx = THREE.MathUtils.clamp(x / 2.4, -1, 1) * 0.026;
+      react.open = 0.95;
+      react.tilt = 0.25;
+      react.pupil = 1.12;
+    } else if (mode === 4) {
+      // MUSIC: eyes ease shut into a content smile, head sways with the beat
+      const beat = Math.pow(Math.max(0, Math.sin(t * Math.PI * 1.6)), 10);
+      react.tx = Math.sin(t * Math.PI * 0.8) * 0.09;
+      react.ty = 0.05 + beat * 0.05;
+      react.open = 0.42;
+      react.smile = 0.75;
+      react.tilt = -0.1;
+    } else if (mode === 5) {
+      // PROGRESS: watches the light rise through him, prouder the fuller it is
+      const level = -0.3 + 1.85 * uniforms.uProgress.value;
+      react.ty = 0.16;
+      react.gy = THREE.MathUtils.clamp((level - 1.06) * 0.012, -0.012, 0.006);
+      react.open = 0.9;
+      react.smile = 0.2 + 0.5 * uniforms.uProgress.value;
+    } else if (mode === 6) {
+      // SYSTEMS: narrowed, focused eyes track the scan line up his body
+      const scanY = -0.3 + 2.0 * ((t * 0.32) % 1);
+      react.gy = THREE.MathUtils.clamp((scanY - 1.06) * 0.012, -0.012, 0.008);
+      react.open = 0.62;
+      react.tilt = 0.4;
+      react.pupil = 0.8;
+    }
+  }
   const inArea = (x: number, y: number) => {
     const a = areaOf();
     return x >= a.left && x <= a.right && y >= a.top && y <= a.bottom;
@@ -636,6 +728,7 @@ export function createStarFigure(
     uniforms.uWake.value += (wakeTarget - uniforms.uWake.value) * Math.min(1, dt * (awake ? 5 : 1.6));
 
     // eyes: spring toward open/shut, with blinks
+    topicReaction(uniforms.uModeAmt.value > 0.3 ? curMode : 0, uniforms.uTime.value);
     // expression: how open, smiling, tilted, and how big the iris is, by what he is doing
     let eyeTarget = awake ? 0.82 : 0;
     let smileT = 0;
@@ -653,6 +746,11 @@ export function createStarFigure(
       eyeTarget = awake ? 0.9 : 0;
       smileT = 0.2;
       pupilT = 1.1;
+    } else if (attendEl && now >= attendUntil && react.active) {
+      eyeTarget = react.open; // reacting to the animation
+      smileT = react.smile;
+      tiltT = react.tilt;
+      pupilT = react.pupil;
     } else if (attendEl) {
       eyeTarget = 0.95; // curious about the button
       tiltT = 0.2;
@@ -687,11 +785,16 @@ export function createStarFigure(
     const halfW = Math.max(120, (area.right - area.left) * 0.5);
     const halfH = Math.max(120, (area.bottom - area.top) * 0.5);
     const eyeLine = figScreen.y - figScreen.r * 0.45;
-    if (awake && attendEl && attendEl.isConnected) {
-      // looking at a button: each one turns him by its own amount
+    const watching = !!attendEl && now >= attendUntil && react.active;
+    if (awake && watching) {
+      // the button's animation has started: he watches it
+      tx = react.tx;
+      ty = react.ty;
+    } else if (awake && attendEl && attendEl.isConnected && now < attendUntil) {
+      // a hovered button: he looks at the cursor on it for a few seconds
       const b = attendEl.getBoundingClientRect();
-      const bx = b.left + b.width / 2;
-      const by = b.top + b.height / 2;
+      const bx = pointer.seen ? pointer.x : b.left + b.width / 2;
+      const by = pointer.seen ? pointer.y : b.top + b.height / 2;
       tx = THREE.MathUtils.clamp(((bx - figScreen.x) / halfW) * attendGain, -1, 1) * 0.55;
       ty = THREE.MathUtils.clamp((by - eyeLine) / halfH, -1, 1) * 0.3;
     } else if (awake && pointer.seen) {
@@ -715,8 +818,9 @@ export function createStarFigure(
       saccade.set((Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.006);
       nextSaccade = now + 1400 + Math.random() * 2600;
     }
-    const gx = THREE.MathUtils.clamp((tx - head.x) * 0.12 + tx * 0.035, -0.03, 0.03) + saccade.x;
-    const gy = THREE.MathUtils.clamp(-(ty - 0.05) * 0.05, -0.012, 0.012) + saccade.y;
+    const w = watching ? 1 : 0;
+    const gx = (1 - w) * (THREE.MathUtils.clamp((tx - head.x) * 0.12 + tx * 0.035, -0.03, 0.03) + saccade.x) + w * react.gx;
+    const gy = (1 - w) * (THREE.MathUtils.clamp(-(ty - 0.05) * 0.05, -0.012, 0.012) + saccade.y) + w * react.gy;
     const gk = Math.min(1, dt * 12);
     uniforms.uGaze.value.x += (gx - uniforms.uGaze.value.x) * gk;
     uniforms.uGaze.value.y += (gy - uniforms.uGaze.value.y) * gk;
@@ -807,6 +911,7 @@ export function createStarFigure(
       uniforms.uProgress.value = Math.max(0, Math.min(1, p));
     },
     attend(el, strength = 1) {
+      if (el !== attendEl) attendUntil = performance.now() + ATTEND_MS;
       attendEl = el;
       attendGain = strength;
       if (el) lastNear = performance.now();

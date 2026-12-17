@@ -1131,6 +1131,11 @@ async function bootstrap(): Promise<void> {
     b.addEventListener('pointerleave', end);
     b.addEventListener('blur', end);
   });
+  // every other button on his screen (mic, send, undo): he looks at it for a few seconds too
+  document.querySelectorAll<HTMLButtonElement>('#homeDock button:not([data-open])').forEach((b) => {
+    b.addEventListener('pointerenter', () => atlas?.attend(b, 1));
+    b.addEventListener('pointerleave', () => atlas?.attend(null));
+  });
   $('sheetClose')?.addEventListener('click', closeSheet);
   document.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !document.body.classList.contains('sheet-open')) return;
