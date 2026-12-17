@@ -12,6 +12,9 @@
  */
 import * as THREE from 'three';
 
+export type FigureTopic = 'control' | 'calendar' | 'archive' | 'music' | 'log' | 'systems';
+const TOPIC_MODE: Record<FigureTopic, number> = { control: 1, calendar: 2, archive: 3, music: 4, log: 5, systems: 6 };
+
 export type FigureState = 'idle' | 'moving' | 'briefing' | 'speaking' | 'listening' | 'transform';
 
 export interface FigureController {
@@ -22,6 +25,10 @@ export interface FigureController {
   pulse: (strength: number) => void;
   /** Keep him awake while true (e.g. pointer over the command bar). */
   holdAwake: (on: boolean) => void;
+  /** Play the animation that belongs to an app topic (null = none). */
+  setTopic: (t: FigureTopic | null) => void;
+  /** 0..1 completion, shown by the Progress animation. */
+  setProgress: (p: number) => void;
   scatter: () => void;
   isAwake: () => boolean;
   onWakeChange: (cb: (awake: boolean) => void) => void;
@@ -131,6 +138,9 @@ uniform float uWake;      // 0 asleep .. 1 awake
 uniform float uEyes;      // 0 shut .. 1 open
 uniform float uScatter;
 uniform float uSpeak;
+uniform float uMode;      // 0 none, 1 today, 2 plan, 3 files, 4 music, 5 progress, 6 systems
+uniform float uModeAmt;   // 0..1 blend into the topic animation
+uniform float uProgress;  // 0..1 completion
 uniform float uSize;
 uniform float uPR;
 
@@ -178,6 +188,77 @@ void main(){
   float cyc = fract(uTime * 0.06 + aRand.x * 7.0);
   p += drifter * vec3((aRand.y - 0.5) * 0.7 * cyc, cyc * 1.1, (aRand.z - 0.5) * 0.4 * cyc);
 
+  // ---------------- topic animations ----------------
+  float glow = 0.0;
+  float amt = uModeAmt;
+  // ~30% of the body's stars leave to perform; head and eyes stay so he stays readable
+  float recruit = step(0.7, aRand.w) * (1.0 - step(1.5, aPart));
+  if (amt > 0.001) {
+    if (uMode < 1.5) {
+      // TODAY: a clock face of 60 ticks behind his head, a hand of light sweeping round
+      float idx = floor(aRand.y * 60.0);
+      float major = 1.0 - step(0.5, mod(idx, 5.0));
+      float a = idx / 60.0 * 6.2832;
+      float r = 0.84 + aRand.z * mix(0.05, 0.16, major);
+      vec3 q = vec3(sin(a) * r, 1.06 + cos(a) * r, -0.5);
+      p = mix(p, q, recruit * amt);
+      float sweep = fract(uTime / 12.0) * 6.2832;
+      float d = mod(sweep - a + 6.2832, 6.2832);
+      glow += recruit * amt * (exp(-d * 2.2) * 1.8 + major * 0.3 - 0.25);
+    } else if (uMode < 2.5) {
+      // PLAN: fourteen day-clumps orbit him on a tilted ring; today's clump burns brightest
+      float idx = floor(aRand.y * 14.0);
+      float a = idx / 14.0 * 6.2832 + uTime * 0.22;
+      vec3 local = (vec3(aRand.z, aRand.x, fract(aRand.y * 14.0)) - 0.5) * 0.12;
+      vec3 q = vec3(cos(a) * 1.45, 0.0, sin(a) * 1.45) + local;
+      q = rotX(0.3) * q;
+      q.y += 0.8;
+      p = mix(p, q, recruit * amt);
+      glow += recruit * amt * (idx < 0.5 ? 1.6 : 0.15);
+    } else if (uMode < 3.5) {
+      // FILES: pages drift past him, turning, with lines of text on them
+      float k = floor(aRand.y * 6.0);
+      float ph = fract(uTime * 0.12 + k / 6.0);
+      float u = aRand.z - 0.5;
+      float v = aRand.x - 0.5;
+      float line = (floor(v * 9.0) + 0.5) / 9.0;
+      v = mix(v, line, step(0.3, fract(aRand.y * 6.0)));
+      vec3 pg = rotY(ph * 3.7 + k) * vec3(u * 0.36, v * 0.48, 0.0);
+      vec3 c = vec3(mix(-2.4, 2.4, ph), 0.78 + sin(ph * 3.1416 + k) * 0.3 + (k - 2.5) * 0.07, 0.6 + 0.25 * sin(k * 1.7));
+      p = mix(p, c + pg, recruit * amt);
+      glow += recruit * amt * (sin(ph * 3.1416) * 1.3 - 0.75);
+    } else if (uMode < 4.5) {
+      // MUSIC: he pulses on the beat; rings of light ripple out from his chest
+      float beat = pow(max(0.0, sin(uTime * 3.1416 * 1.6)), 10.0);
+      p.xz *= 1.0 + beat * 0.04 * amt * (1.0 - isEye);
+      float k = floor(aRand.y * 3.0);
+      float ph = fract(uTime * 0.4 + k / 3.0);
+      float a = aRand.z * 6.2832;
+      float R = 0.75 + ph * 1.9 + (aRand.x - 0.5) * 0.04;
+      // sound waves: circles facing you, radiating out from behind his chest
+      vec3 q = vec3(cos(a) * R, 0.45 + sin(a) * R, -0.6);
+      p = mix(p, q, recruit * amt);
+      glow += amt * (beat * 0.6 * (1.0 - recruit) + recruit * (0.7 - ph * 1.4));
+    } else if (uMode < 5.5) {
+      // PROGRESS: light fills him from the ground up to your completion level
+      float level = mix(-0.95, 1.55, uProgress);
+      float filled = 1.0 - step(level, position.y);
+      float edge = exp(-abs(position.y - level) * 16.0);
+      glow += amt * (filled * 0.6 - (1.0 - filled) * 0.45 + edge * (1.3 + 0.5 * sin(uTime * 6.0 + aRand.x * 20.0)));
+      float spark = recruit * step(0.9, aRand.w);
+      float cy = fract(uTime * 0.35 + aRand.y);
+      p = mix(p, vec3(p.x * 0.85, level + cy * 0.75, p.z * 0.6), spark * amt);
+      glow += spark * amt * (1.2 - cy);
+    } else {
+      // SYSTEMS: a scan line sweeps him; whatever it touches snaps to a grid
+      float scanY = mix(-0.95, 1.7, fract(uTime * 0.32));
+      float near = exp(-abs(p.y - scanY) * 12.0);
+      vec3 g = floor(p / 0.065 + 0.5) * 0.065;
+      p = mix(p, g, near * amt * (1.0 - isEye));
+      glow += amt * near * 1.5;
+    }
+  }
+
   // click: scatter to dust, then re-form
   vec3 dir = hash3(aRand);
   p += dir * uScatter * (0.9 + aRand.w * 2.4) + vec3(0.0, uScatter * 0.25, 0.0);
@@ -203,15 +284,16 @@ void main(){
   gl_PointSize = sz * uPR * (10.0 / -mv.z);
 
   // fade the chest out into darkness, like a bust in a spotlight
-  float chestFade = smoothstep(-0.95, -0.25, position.y);
+  float chestFade = mix(smoothstep(-0.95, -0.25, position.y), 1.0, recruit * amt * step(0.5, uMode) * (1.0 - step(4.5, uMode)));
   float bright = mix(0.55, 1.0, uWake) + uSpeak * 0.35;
   float a = (aPart > 2.5) ? uEyes * (0.6 + 0.4 * uWake) : bright * chestFade;
   a *= (1.0 - drifter * cyc);
   a *= mix(1.0, 0.55, uScatter);
   a *= step(0.0001, t);                        // not yet launched → invisible
   a *= 1.0 + inFlight * 1.6;                   // streaking stars burn brighter
+  if (aPart < 2.5) a *= max(0.0, 1.0 + glow);
   vAlpha = a;
-  vHeat = isEye > 0.5 ? 1.0 : aRand.z * 0.6 + inFlight * 0.6;
+  vHeat = isEye > 0.5 ? 1.0 : aRand.z * 0.6 + inFlight * 0.6 + clamp(glow * 0.35, 0.0, 0.5);
 }
 `;
 
@@ -246,6 +328,8 @@ export function createStarFigure(
       getState: () => 'idle',
       pulse: () => {},
       holdAwake: () => {},
+      setTopic: () => {},
+      setProgress: () => {},
       scatter: () => {},
       isAwake: () => false,
       onWakeChange: () => {},
@@ -314,6 +398,9 @@ export function createStarFigure(
     uEyes: { value: 0 },
     uScatter: { value: 0 },
     uSpeak: { value: 0 },
+    uMode: { value: 0 },
+    uModeAmt: { value: 0 },
+    uProgress: { value: 0 },
     uSize: { value: 2.7 },
     uPR: { value: renderer.getPixelRatio() },
   };
@@ -384,6 +471,8 @@ export function createStarFigure(
   let scatterT = -1;
   let burstStart = reduced ? -1 : Number.POSITIVE_INFINITY;
   let blinkUntil = 0;
+  let wantMode = 0;
+  let curMode = 0;
   let nextBlink = 0;
   const head = { x: 0, y: 0.14 };
 
@@ -449,7 +538,7 @@ export function createStarFigure(
     }
 
     // wake logic: near the figure, held by the UI, or doing something
-    const busy = state !== 'idle';
+    const busy = state !== 'idle' || wantMode !== 0;
     const want = formed && (near || held || busy || now - lastNear < 1400);
     setAwake(want);
 
@@ -487,6 +576,15 @@ export function createStarFigure(
       head.y += (ty - head.y) * Math.min(1, dt * (awake ? 4 : 1.2));
     }
     uniforms.uHead.value.set(head.x, head.y);
+
+    // topic animation: fade out the old one, switch, fade in the new one
+    const modeTarget = wantMode !== 0 && wantMode === curMode ? 1 : 0;
+    const amtNow = uniforms.uModeAmt.value;
+    uniforms.uModeAmt.value = reduced ? modeTarget : amtNow + (modeTarget - amtNow) * Math.min(1, dt * (modeTarget ? 1.8 : 3.2));
+    if (wantMode !== curMode && uniforms.uModeAmt.value < 0.02) {
+      curMode = wantMode;
+      uniforms.uMode.value = curMode;
+    }
 
     // speaking pulses decay
     speak *= Math.exp(-dt * 6);
@@ -547,6 +645,12 @@ export function createStarFigure(
     getState: () => state,
     pulse(strength) {
       speak = Math.min(1.2, Math.max(speak, strength));
+    },
+    setTopic(t) {
+      wantMode = t ? TOPIC_MODE[t] : 0;
+    },
+    setProgress(p) {
+      uniforms.uProgress.value = Math.max(0, Math.min(1, p));
     },
     holdAwake(on) {
       held = on;

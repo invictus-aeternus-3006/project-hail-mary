@@ -18,6 +18,7 @@ import { formatBytes, getStorageQuotaInfo, requestPersistentStorage } from './st
 import { registerServiceWorker } from './pwa/registerSw';
 import { prefersReducedMotion, runParticleBurstSequence } from './features/particleSequence';
 import { mountGargantuaIntro, type GargantuaController } from './features/gargantuaIntro';
+import { mountStarfield, type StarfieldController } from './features/starfield';
 import {
   answerTarsQuery,
   buildReturningBriefing,
@@ -179,12 +180,12 @@ async function bootstrap(): Promise<void> {
   const prefs = loadPreferences();
 
   let gargantuaCtrl: GargantuaController | null = null;
-  let spacecraftCtrl: GargantuaController | null = null;
+  let spacecraftCtrl: StarfieldController | null = null;
   let atlas: FigureController | null = null;
   /** Placeholder until the user picks a name; change it here (later: in Settings). */
   const COMPANION_NAME = 'COMPANION';
-  /** Where the black hole sits on the home screen (backdrop units) and the same point in NDC. */
-  const HOLE_OFFSET: [number, number] = [0, 0.385];
+  /** Where the burst starts (NDC): the centre of the screen, where the intro's black hole was. */
+  const BURST_ORIGIN: [number, number] = [0, 0.05];
 
   // Service Worker for offline-first asset caching
   const swStatus = await registerServiceWorker();
@@ -324,12 +325,18 @@ async function bootstrap(): Promise<void> {
     const bgCanvas = $('spacecraftCanvas') as HTMLCanvasElement | null;
     if (bgCanvas && !spacecraftCtrl) {
       // Same ray-traced black hole, distant and dimmed, behind every station
-      spacecraftCtrl = mountGargantuaIntro(bgCanvas, reduced, () => {}, { background: true, offset: HOLE_OFFSET });
+      spacecraftCtrl = mountStarfield(bgCanvas, reduced);
     }
 
     // The companion: stars stream out of the black hole and form him
     initAtlas();
     atlas?.burst(reduced ? 0 : 450);
+    if (!reduced) {
+      const flare = $('homeFlare');
+      flare?.classList.remove('go');
+      void flare?.offsetWidth;
+      flare?.classList.add('go');
+    }
 
     if (!state.profile) {
       showOnboard();
@@ -458,7 +465,7 @@ async function bootstrap(): Promise<void> {
     if (atlas) return;
     const stage = $('homeStage');
     if (!stage) return;
-    atlas = createStarFigure(stage, { reducedMotion: reduced, origin: [HOLE_OFFSET[0] * 2, HOLE_OFFSET[1] * 2] });
+    atlas = createStarFigure(stage, { reducedMotion: reduced, origin: BURST_ORIGIN });
     const nameEl = $('homeName');
     if (nameEl) nameEl.textContent = COMPANION_NAME;
     atlas.onWakeChange((awake) => {
@@ -768,6 +775,10 @@ async function bootstrap(): Promise<void> {
       p.classList.toggle('active', p.id === `page-${name}`);
     });
     savePreferences({ ...prefs, lastActivePage: name });
+    if (document.body.classList.contains('sheet-open')) {
+      sheetPage = name;
+      atlas?.setTopic(name);
+    }
     atlas?.setState('moving', 1100);
     updateTarsScreenContext();
   }
@@ -782,17 +793,37 @@ async function bootstrap(): Promise<void> {
   $('quickAddTask')?.addEventListener('click', openTaskModal);
 
   // ==================== HOME: bar, sheet, ask line ====================
+  let sheetPage: ScreenId | null = null;
   function openSheet(page: ScreenId): void {
     showPage(page);
+    sheetPage = page;
+    atlas?.setTopic(page);
     document.body.classList.add('sheet-open');
     const sheet = $('appSheet');
     if (sheet) sheet.scrollTop = 0;
   }
   function closeSheet(): void {
     document.body.classList.remove('sheet-open');
+    sheetPage = null;
+    atlas?.setTopic(null);
   }
+  let topicHoverTimer = 0;
   document.querySelectorAll<HTMLButtonElement>('#homeBar [data-open]').forEach((b) => {
-    b.addEventListener('click', () => openSheet(b.dataset.open as ScreenId));
+    const topic = b.dataset.open as ScreenId;
+    b.addEventListener('click', () => openSheet(topic));
+    // hovering (or keyboard focus) previews that topic's animation
+    const preview = () => {
+      window.clearTimeout(topicHoverTimer);
+      atlas?.setTopic(topic);
+    };
+    const end = () => {
+      window.clearTimeout(topicHoverTimer);
+      topicHoverTimer = window.setTimeout(() => atlas?.setTopic(sheetPage), 350);
+    };
+    b.addEventListener('pointerenter', preview);
+    b.addEventListener('focus', preview);
+    b.addEventListener('pointerleave', end);
+    b.addEventListener('blur', end);
   });
   $('sheetClose')?.addEventListener('click', closeSheet);
   document.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -816,6 +847,8 @@ async function bootstrap(): Promise<void> {
   });
 
   function renderHomeHud(): void {
+    const total = state.tasks.length;
+    atlas?.setProgress(total ? state.tasks.filter((t) => t.done).length / total : 0);
     const cs = $('homeCallsign');
     if (cs) cs.textContent = state.profile?.name ?? '';
     const cd = $('homeCountdown');
