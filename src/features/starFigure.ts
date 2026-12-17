@@ -40,7 +40,7 @@ export interface FigureController {
   destroy: () => void;
 }
 
-const COUNTS = { surface: 50000, eye: 300 };
+const COUNTS = { surface: 54000, eye: 900 };
 
 /* ------------------------------ the sculpture ------------------------------ */
 // One smooth signed-distance surface: head (cranium + tapered jaw, brow, eye sockets, nose, chin),
@@ -101,9 +101,12 @@ function figureSdf(x: number, y: number, z: number, detail = true): number {
   const neck = sdCapsule(x, y, z, 0, 0.3, -0.035, 0, 0.84, -0.02, 0.132);
   const shoulders = sdCapsule(x, y, z, -0.7, 0.11, -0.03, 0.7, 0.11, -0.03, 0.25);
   // torso as wide as the shoulders, so the sides drop straight down (no inward taper)
-  const chest = sdRoundBox(x, y, z, 0, -0.66, -0.02, 0.75, 0.72, 0.19, 0.2);
+  const chest = sdRoundBox(x, y, z, 0, -0.66, -0.02, 0.62, 0.72, 0.19, 0.2);
+  // upper arms hang from the shoulders and splay outward as they go down
+  const armR = sdCapsule(x, y, z, 0.78, 0.02, -0.04, 1.02, -1.4, -0.04, 0.2);
+  const armL = sdCapsule(x, y, z, -0.78, 0.02, -0.04, -1.02, -1.4, -0.04, 0.2);
   const pecs = sdEllipsoid(x, y, z, 0, -0.08, 0.06, 0.62, 0.34, 0.25);
-  const body = smin(smin(shoulders, chest, 0.08), pecs, 0.2);
+  const body = smin(smin(smin(shoulders, chest, 0.1), pecs, 0.2), Math.min(armR, armL), 0.12);
   return smin(smin(head, neck, 0.09), body, 0.3);
 }
 
@@ -132,7 +135,7 @@ function project(p: THREE.Vector3, n: THREE.Vector3): void {
 function surfacePoint(p: THREE.Vector3, n: THREE.Vector3): void {
   const shell = 0.03;
   for (;;) {
-    p.set(-1.08 + rand() * 2.16, -1.1 + rand() * 2.67, -0.46 + rand() * 0.98);
+    p.set(-1.3 + rand() * 2.6, -1.1 + rand() * 2.67, -0.46 + rand() * 0.98);
     if (Math.abs(figureSdf(p.x, p.y, p.z)) > shell) continue;
     project(p, n);
     sdfNormal(p.x, p.y, p.z, n, false); // light by the smooth form
@@ -143,11 +146,11 @@ function surfacePoint(p: THREE.Vector3, n: THREE.Vector3): void {
 /** Eye slit points, sitting just in front of the sockets. */
 function eyePoint(p: THREE.Vector3, side: number): void {
   const t = rand() * 2 - 1;
-  const half = 0.062;
-  const thick = 0.0085 * Math.sqrt(Math.max(0, 1 - t * t));
+  // a filled almond; the shader bends it into each expression
+  const half = 0.066;
+  const thick = 0.024 * Math.pow(Math.max(0, 1 - t * t), 0.7);
   const x = EYE_X * side + t * half;
-  // gentle upward arc (relaxed lids), no tilt
-  const y = EYE_Y + (rand() * 2 - 1) * thick + 0.007 * (1 - t * t) - 0.004;
+  const y = EYE_Y + (rand() * 2 - 1) * thick + 0.004 * (1 - t * t);
   // march in from the front until we touch the face
   let z = 0.6;
   for (let k = 0; k < 60 && figureSdf(x, y, z) > 0.002; k++) z -= Math.max(0.002, figureSdf(x, y, z));
@@ -162,6 +165,10 @@ uniform vec3  uOrigin;
 uniform vec2  uHead;      // yaw, pitch
 uniform float uWake;      // 0 asleep .. 1 awake
 uniform float uEyes;      // 0 shut .. 1 open
+uniform float uSmile;     // 0 .. 1: lower lids rise into a smiling crescent
+uniform float uTilt;      // -1 soft/drooping .. 1 keen (outer corners up)
+uniform vec2  uGaze;      // where the glowing iris sits inside each eye
+uniform float uPupil;     // iris size
 uniform float uScatter;
 uniform float uSpeak;
 uniform float uMode;      // 0 none, 1 today, 2 plan, 3 files, 4 music, 5 progress, 6 systems
@@ -187,7 +194,14 @@ void main(){
 
   // eyes open/close: squash vertically around the eye line
   if (isEye > 0.5) {
-    p.y = ${EYE_Y.toFixed(3)} + (p.y - ${EYE_Y.toFixed(3)}) * max(0.06, uEyes);
+    float side = sign(position.x);
+    vec2 ec = vec2(side * ${EYE_X.toFixed(3)}, ${EYE_Y.toFixed(3)});
+    vec2 l = position.xy - ec;
+    float u = clamp(l.x / 0.066, -1.0, 1.0);
+    float ly = l.y * max(0.05, uEyes) * (1.0 - 0.6 * uSmile);
+    ly += uSmile * 0.013 * (1.0 - u * u) * min(1.0, uEyes * 2.0);   // happy crescent
+    ly += uTilt * side * u * 0.009 * min(1.0, uEyes * 2.0);         // corners up or down
+    p.xy = ec + vec2(l.x, ly);
   }
 
   // head (and the top of the neck) turns around a pivot at the base of the skull
@@ -306,7 +320,7 @@ void main(){
   gl_Position = projectionMatrix * mv;
 
   float sz = uSize * (0.6 + aRand.y * 0.8);
-  if (isEye > 0.5) sz *= 1.7;
+  if (isEye > 0.5) sz *= 1.45;
   float inFlight = (1.0 - e) * step(0.001, t);
   sz *= 1.0 + inFlight * 0.8;
   gl_PointSize = sz * uPR * (10.0 / -mv.z);
@@ -323,14 +337,19 @@ void main(){
   vec2 eR = position.xy - vec2(${EYE_X.toFixed(3)}, ${EYE_Y.toFixed(3)});
   float spill = (exp(-dot(eL, eL * vec2(1.0, 2.2)) / 0.006) + exp(-dot(eR, eR * vec2(1.0, 2.2)) / 0.006)) * step(0.2, position.z) * uEyes;
   float bright = mix(0.55, 1.0, uWake) + uSpeak * 0.35;
-  float a = (aPart > 2.5) ? uEyes * (0.3 + 0.25 * uWake) : bright * chestFade * shell + spill * 0.45;
+  // a soft glowing iris that looks where he is looking
+  vec2 ic = vec2(sign(position.x) * ${EYE_X.toFixed(3)}, ${EYE_Y.toFixed(3)}) + uGaze;
+  vec2 id = (position.xy - ic) * vec2(1.0, 1.5);
+  float iris = exp(-dot(id, id) / (0.00032 * uPupil * uPupil));
+  float eyeA = min(1.0, uEyes) * ((0.26 + 0.2 * uWake) + iris * (0.3 + 0.6 * uWake));
+  float a = (aPart > 2.5) ? eyeA : bright * chestFade * shell + spill * 0.45;
   a *= (1.0 - drifter * cyc);
   a *= mix(1.0, 0.55, uScatter);
   a *= step(0.0001, t);                        // not yet launched → invisible
   a *= 1.0 + inFlight * 1.6;                   // streaking stars burn brighter
   if (aPart < 2.5) a *= max(0.0, 1.0 + glow);
   vAlpha = a;
-  vHeat = isEye > 0.5 ? 0.62 : aRand.z * 0.35 + rim * 0.45 + spill * 0.8 + inFlight * 0.6 + clamp(glow * 0.35, 0.0, 0.5);
+  vHeat = isEye > 0.5 ? 0.35 + iris * 0.65 : aRand.z * 0.35 + rim * 0.45 + spill * 0.8 + inFlight * 0.6 + clamp(glow * 0.35, 0.0, 0.5);
 }
 `;
 
@@ -432,6 +451,10 @@ export function createStarFigure(
     uHead: { value: new THREE.Vector2(0, 0.14) },
     uWake: { value: 0 },
     uEyes: { value: 0 },
+    uSmile: { value: 0 },
+    uTilt: { value: 0 },
+    uGaze: { value: new THREE.Vector2(0, 0) },
+    uPupil: { value: 1 },
     uScatter: { value: 0 },
     uSpeak: { value: 0 },
     uMode: { value: 0 },
@@ -464,7 +487,7 @@ export function createStarFigure(
     // crown near the top, cropped at the chest (y ≈ -0.3 at the bottom edge), shoulders in view
     const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const distH = 2.5 / (2 * tanH); // headroom above him for what he says
-    const distW = 2.35 / (2 * tanH * camera.aspect);
+    const distW = 2.55 / (2 * tanH * camera.aspect);
     const dist = Math.max(distH, distW);
     camera.position.set(0, LOOK_Y + 0.04, dist);
     camera.lookAt(0, LOOK_Y, 0);
@@ -520,6 +543,8 @@ export function createStarFigure(
   let wantMode = 0;
   let curMode = 0;
   let nextBlink = 0;
+  let nextSaccade = 0;
+  const saccade = new THREE.Vector2();
   const head = { x: 0, y: 0.14 };
 
   function onPointer(e: PointerEvent): void {
@@ -592,15 +617,44 @@ export function createStarFigure(
     uniforms.uWake.value += (wakeTarget - uniforms.uWake.value) * Math.min(1, dt * (awake ? 5 : 1.6));
 
     // eyes: spring toward open/shut, with blinks
-    let eyeTarget = awake ? 0.78 : 0; // relaxed, never wide
+    // expression: how open, smiling, tilted, and how big the iris is, by what he is doing
+    let eyeTarget = awake ? 0.82 : 0;
+    let smileT = 0;
+    let tiltT = 0;
+    let pupilT = 1;
+    if (state === 'speaking' || state === 'briefing') {
+      eyeTarget = awake ? 0.78 : 0;
+      smileT = 0.55;
+      tiltT = 0.1;
+    } else if (state === 'listening') {
+      eyeTarget = 1.0;
+      tiltT = 0.35;
+      pupilT = 1.3;
+    } else if (state === 'moving' || state === 'transform') {
+      eyeTarget = awake ? 0.9 : 0;
+      smileT = 0.2;
+      pupilT = 1.1;
+    } else if (attendEl) {
+      eyeTarget = 0.95; // curious about the button
+      tiltT = 0.2;
+      pupilT = 1.18;
+    } else if (awake && now - lastNear > 9000) {
+      eyeTarget = 0.6; // drowsy while nothing happens
+      tiltT = -0.35;
+      pupilT = 0.9;
+    }
     if (awake && !reduced) {
       if (now > nextBlink) {
-        blinkUntil = now + 260;
-        nextBlink = now + 4500 + Math.random() * 5500;
+        blinkUntil = now + 230;
+        // now and then a double blink
+        nextBlink = Math.random() < 0.2 ? now + 420 : now + 3800 + Math.random() * 5200;
       }
       if (now < blinkUntil) eyeTarget = 0;
-      if (state === 'listening') eyeTarget = 1.0;
     }
+    const ek = Math.min(1, dt * 4);
+    uniforms.uSmile.value += (smileT - uniforms.uSmile.value) * ek;
+    uniforms.uTilt.value += (tiltT - uniforms.uTilt.value) * ek;
+    uniforms.uPupil.value += (pupilT - uniforms.uPupil.value) * ek;
     const k = 38;
     const damp = 12.4; // critically damped: eases open and shut, no bounce
     eyeVel += ((eyeTarget - uniforms.uEyes.value) * k - eyeVel * damp) * dt;
@@ -621,13 +675,13 @@ export function createStarFigure(
       const by = b.top + b.height / 2;
       tx = THREE.MathUtils.clamp(((bx - figScreen.x) / halfW) * attendGain, -1, 1) * 0.55;
       ty = THREE.MathUtils.clamp((by - eyeLine) / halfH, -1, 1) * 0.3;
-    } else if (awake && pointer.seen && inArea(pointer.x, pointer.y)) {
-      tx = THREE.MathUtils.clamp((pointer.x - figScreen.x) / halfW, -1, 1) * 0.5;
-      ty = THREE.MathUtils.clamp((pointer.y - eyeLine) / halfH, -1, 1) * 0.26;
     } else if (awake && pointer.seen) {
-      // pointer is on the open screen beside him: a calm glance toward it, not tracking
-      tx = THREE.MathUtils.clamp((pointer.x - figScreen.x) / Math.abs(pointer.x - figScreen.x || 1), -1, 1) * 0.14;
-      ty = 0.12;
+      // each side of him maps to his full turn: on the home screen that is half the screen each
+      // way; with a screen open beside him, he follows the cursor right across it
+      const dxp = pointer.x - figScreen.x;
+      const span = Math.max(120, dxp >= 0 ? window.innerWidth - figScreen.x : figScreen.x);
+      tx = THREE.MathUtils.clamp(dxp / span, -1, 1) * 0.5;
+      ty = THREE.MathUtils.clamp((pointer.y - eyeLine) / Math.max(halfH, window.innerHeight * 0.5), -1, 1) * 0.26;
     }
     if (awake && state === 'listening') ty -= 0.08;
     if (reduced) {
@@ -638,6 +692,15 @@ export function createStarFigure(
       head.y += (ty - head.y) * Math.min(1, dt * (awake ? 4 : 1.2));
     }
     uniforms.uHead.value.set(head.x, head.y);
+    if (now > nextSaccade) {
+      saccade.set((Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.006);
+      nextSaccade = now + 1400 + Math.random() * 2600;
+    }
+    const gx = THREE.MathUtils.clamp((tx - head.x) * 0.12 + tx * 0.035, -0.03, 0.03) + saccade.x;
+    const gy = THREE.MathUtils.clamp(-(ty - 0.05) * 0.05, -0.012, 0.012) + saccade.y;
+    const gk = Math.min(1, dt * 12);
+    uniforms.uGaze.value.x += (gx - uniforms.uGaze.value.x) * gk;
+    uniforms.uGaze.value.y += (gy - uniforms.uGaze.value.y) * gk;
 
     // topic animation: fade out the old one, switch, fade in the new one
     const modeTarget = wantMode !== 0 && wantMode === curMode ? 1 : 0;
