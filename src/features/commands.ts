@@ -23,6 +23,7 @@ export type Command =
   | { kind: 'due'; from: string; to: string; label: string }
   | { kind: 'undo' }
   | { kind: 'help' }
+  | { kind: 'calendar' }
   | { kind: 'chat'; text: string };
 
 export interface PlanItem {
@@ -288,6 +289,7 @@ export function parseCommand(input: string, now: Date = new Date()): Command | n
 
   if (/^(?:undo|revert|take that back|cancel that|undo that)\b/.test(t)) return { kind: 'undo' };
   if (/^(?:help|commands|what can you do|what do you understand|how do i use you)\b/.test(t)) return { kind: 'help' };
+  if (/^(?:export|send|add|put|sync)(?: (?:everything|all|it|this|them|my (?:exams?|plan|agenda|schedule)|the (?:exams?|plan|agenda|schedule)))? (?:to|in|into|on)? ?(?:my |the )?(?:phone'?s? )?(?:calendar|reminders)$|^(?:export|download) (?:the |my )?(?:calendar|ics|reminders)(?: file)?$|^(?:calendar export|remind me on my phone)$/.test(t)) return { kind: 'calendar' };
   if (/^(?:back|close|go back|home|go home|close (?:this|it)|nevermind|never mind)$/.test(t)) return { kind: 'nav', page: null };
 
   // noise
@@ -434,7 +436,8 @@ export const HELP_LINES = [
   'Paste a study plan with one date per line and I’ll put every line on the calendar.',
   'Tasks: “add revise Laplace tomorrow 90 min”, “mark Laplace done”, “what’s due this week”.',
   'Exams: “my DSP exam is on 22 dec at 9:30 am”.',
-  'Files: “open signals notes”. Music: “play interstellar main theme”, “pause”, “next”.',
+  'Files: “open signals notes”. Music: “play interstellar main theme”, “play rain”, “pause”, “next”.',
+  'Reminders: “add everything to my calendar” gives you a file for Google, Apple or Outlook Calendar.',
   'Timer: “start timer for maths 45 min”, “pause timer”, “save timer”.',
   'Screens: “plan”, “files”, “progress”… and “undo” reverses my last change.',
 ];

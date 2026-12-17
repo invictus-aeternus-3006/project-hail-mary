@@ -27,6 +27,7 @@ import {
 import { createStarFigure, type FigureController, type FigureState, type FigureTopic } from './features/starFigure';
 import { HELP_LINES, parseCommand, rankMatches, type Command } from './features/commands';
 import { createNoisePlayer, NOISE_LABEL, type NoiseColor } from './features/noise';
+import { buildCalendar } from './features/ics';
 import {
   ensurePermission,
   entriesFromFileList,
@@ -882,6 +883,13 @@ async function bootstrap(): Promise<void> {
         if (res.result === 'premium') return `Spotify only lets Premium accounts start songs from other apps. I opened ${res.title ?? 'the search'} in Spotify; press play there.`;
         if (res.result === 'nodevice') return 'Spotify needs to be open on one of your devices first. I opened it; ask me again once it is running.';
         return 'Spotify did not answer. I opened its search instead.';
+      }
+      case 'calendar': {
+        perform('calendar');
+        const n = exportCalendar();
+        return n
+          ? `I made a calendar file with ${n} event${n === 1 ? '' : 's'} and reminders. Open it in your downloads to add them to Google, Apple or Outlook Calendar.`
+          : 'Your plan is empty, so the calendar file has nothing in it yet. Add an exam first.';
       }
       case 'noise':
         perform('music');
@@ -2859,6 +2867,25 @@ async function bootstrap(): Promise<void> {
     void save();
     updateHeader();
     showToast('Profile saved.');
+  });
+
+  /** Saves text as a file in the browser's downloads. */
+  function saveFile(name: string, text: string, type: string): void {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function exportCalendar(): number {
+    const ics = buildCalendar({ exams: state.exams, tasks: state.tasks, blocked: state.blocked });
+    saveFile(`hail-mary-calendar-${toIsoDate(new Date())}.ics`, ics, 'text/calendar');
+    return state.exams.length + state.tasks.filter((t) => !t.done).length + Object.keys(state.blocked ?? {}).length;
+  }
+  $('exportCalendar')?.addEventListener('click', () => {
+    const n = exportCalendar();
+    showToast(n ? 'Your calendar file is ready. Open it to add the reminders.' : 'There is nothing to add yet, but the calendar file is ready.');
   });
 
   $('exportData')?.addEventListener('click', () => {
