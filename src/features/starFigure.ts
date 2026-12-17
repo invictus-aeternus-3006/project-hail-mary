@@ -1,5 +1,6 @@
 /**
- * The companion: a head-and-shoulders figure made of ~26k star particles.
+ * The companion: a head-and-shoulders bust made of ~46k star particles, sampled on one
+ * sculpted surface and rim-lit (bright along his outline, dark inside).
  *
  * - burst(): stars stream out of the black hole (a screen point) and assemble into him
  * - asleep by default: dim, slow breathing, head bowed, eyes shut, a few motes drifting off
@@ -37,95 +38,116 @@ export interface FigureController {
   destroy: () => void;
 }
 
-const COUNTS = { torso: 13500, neck: 1500, head: 9800, eye: 420 };
+const COUNTS = { surface: 46000, eye: 300 };
 
-/* ------------------------------ shape sampling ------------------------------ */
-// Units: figure spans y ≈ -0.95 (cut-off chest) to 1.55 (crown).
-const HEAD_C = new THREE.Vector3(0, 1.06, 0);
-const HEAD_R = new THREE.Vector3(0.37, 0.47, 0.41);
-const EYE_Y = 1.03;
-const EYE_X = 0.145;
+/* ------------------------------ the sculpture ------------------------------ */
+// One smooth signed-distance surface: head (cranium + tapered jaw, brow, eye sockets, nose, chin),
+// a long slender neck, and sloping shoulders blending into the chest. Stars are sampled evenly on
+// the surface, each with its normal, so the shader can light the outline and leave the inside dark.
+// Units: crown ≈ 1.52, chin ≈ 0.62, shoulders ≈ 0.34, the chest runs off the bottom of the frame.
+const EYE_Y = 0.955;
+const EYE_X = 0.15;
 
 function rand(): number {
   return Math.random();
 }
 
-/** Head: egg-shaped ellipsoid, a little narrower at the jaw, flatter at the back. */
-function headPoint(out: THREE.Vector3): void {
-  // uniform direction
-  const u = rand() * 2 - 1;
-  const th = rand() * Math.PI * 2;
-  const s = Math.sqrt(1 - u * u);
-  let x = s * Math.cos(th);
-  const y = u;
-  let z = s * Math.sin(th);
-  const jaw = y < 0 ? 1 - 0.26 * Math.pow(-y, 1.4) : 1 + 0.03 * y;
-  x *= jaw;
-  z *= jaw * (z < 0 ? 0.94 : 1);
-  out.set(HEAD_C.x + x * HEAD_R.x, HEAD_C.y + y * HEAD_R.y, HEAD_C.z + z * HEAD_R.z + 0.02);
+function sdEllipsoid(px: number, py: number, pz: number, cx: number, cy: number, cz: number, rx: number, ry: number, rz: number): number {
+  const x = px - cx;
+  const y = py - cy;
+  const z = pz - cz;
+  const k0 = Math.hypot(x / rx, y / ry, z / rz);
+  const k1 = Math.hypot(x / (rx * rx), y / (ry * ry), z / (rz * rz));
+  return k1 > 1e-6 ? (k0 * (k0 - 1)) / k1 : -Math.min(rx, ry, rz);
+}
+function sdCapsule(px: number, py: number, pz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number): number {
+  const pax = px - ax, pay = py - ay, paz = pz - az;
+  const bax = bx - ax, bay = by - ay, baz = bz - az;
+  const h = Math.max(0, Math.min(1, (pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz)));
+  return Math.hypot(pax - bax * h, pay - bay * h, paz - baz * h) - r;
+}
+function sdRoundBox(px: number, py: number, pz: number, cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, r: number): number {
+  const qx = Math.abs(px - cx) - hx;
+  const qy = Math.abs(py - cy) - hy;
+  const qz = Math.abs(pz - cz) - hz;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
+}
+function smin(a: number, b: number, k: number): number {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+}
+function smax(a: number, b: number, k: number): number {
+  return -smin(-a, -b, k);
 }
 
-function neckPoint(out: THREE.Vector3): void {
-  const h = rand();
-  const y = 0.42 + h * 0.34;
-  const r = 0.15 + 0.05 * Math.pow(1 - h, 2.2);
-  const a = rand() * Math.PI * 2;
-  out.set(Math.cos(a) * r, y, Math.sin(a) * r * 0.92 - 0.02);
-}
-
-/** Half-width and depth of the torso cross-section at height y. */
-function torsoProfile(y: number): [number, number] {
-  // y from -0.95 (bottom) to 0.5 (base of the neck)
-  const neckY = 0.5;
-  const shoulderY = 0.1; // top of the shoulder cap
-  if (y > shoulderY) {
-    // trapezius: a concave slope from the neck out to the shoulder
-    const k = (neckY - y) / (neckY - shoulderY); // 0 at neck → 1 at shoulder
-    const w = 0.17 + 0.62 * Math.pow(k, 1.7);
-    const d = 0.17 + 0.13 * k;
-    return [w, d];
+/** detail = false gives the smooth form used for lighting, so the face only shows in silhouette. */
+function figureSdf(x: number, y: number, z: number, detail = true): number {
+  // head: a tall egg, wide at the temples, tapering into the jaw and chin
+  let head = smin(
+    sdEllipsoid(x, y, z, 0, 1.1, -0.01, 0.355, 0.42, 0.4),
+    sdEllipsoid(x, y, z, 0, 0.86, 0.05, 0.23, 0.245, 0.27),
+    0.14
+  );
+  head = smin(head, sdEllipsoid(x, y, z, 0, 0.695, 0.215, 0.08, 0.06, 0.06), 0.05); // chin
+  if (detail) {
+    head = smin(head, sdEllipsoid(x, y, z, 0, 1.065, 0.35, 0.27, 0.05, 0.07), 0.05); // brow ridge
+    head = smin(head, sdEllipsoid(x, y, z, 0, 0.885, 0.37, 0.045, 0.1, 0.062), 0.035); // nose
+    // shallow eye sockets
+    head = smax(head, -sdEllipsoid(x, y, z, EYE_X, EYE_Y, 0.4, 0.085, 0.042, 0.06), 0.04);
+    head = smax(head, -sdEllipsoid(x, y, z, -EYE_X, EYE_Y, 0.4, 0.085, 0.042, 0.06), 0.04);
   }
-  // deltoid rounds over (widest just below the cap), then the arms fall almost straight
-  const k = (shoulderY - y) / (shoulderY + 0.95); // 0 at cap → 1 at bottom
-  const cap = Math.sqrt(Math.max(0, 1 - Math.pow(1 - Math.min(1, k * 4.2), 2)));
-  const w = 0.79 + 0.12 * cap - 0.04 * k;
-  const d = 0.3 + 0.05 * cap;
-  return [w, d];
+
+  const neck = sdCapsule(x, y, z, 0, 0.3, -0.035, 0, 0.84, -0.02, 0.128);
+  const shoulders = sdCapsule(x, y, z, -0.66, 0.1, -0.03, 0.66, 0.1, -0.03, 0.235);
+  const chest = sdRoundBox(x, y, z, 0, -0.6, -0.03, 0.66, 0.62, 0.15, 0.16);
+  const body = smin(shoulders, chest, 0.2);
+  return smin(smin(head, neck, 0.09), body, 0.34);
 }
 
-function torsoPoint(out: THREE.Vector3): void {
-  // weight heights by perimeter so density is even
+function sdfNormal(x: number, y: number, z: number, out: THREE.Vector3, detail = true): THREE.Vector3 {
+  const e = 0.0015;
+  return out
+    .set(
+      figureSdf(x + e, y, z, detail) - figureSdf(x - e, y, z, detail),
+      figureSdf(x, y + e, z, detail) - figureSdf(x, y - e, z, detail),
+      figureSdf(x, y, z + e, detail) - figureSdf(x, y, z - e, detail)
+    )
+    .normalize();
+}
+
+/** Pull a point onto the surface (a few Newton steps along the gradient). */
+function project(p: THREE.Vector3, n: THREE.Vector3): void {
+  for (let k = 0; k < 6; k++) {
+    const d = figureSdf(p.x, p.y, p.z);
+    sdfNormal(p.x, p.y, p.z, n);
+    p.addScaledVector(n, -d);
+    if (Math.abs(d) < 1e-4) break;
+  }
+}
+
+/** Even surface sampling: uniform points in a thin shell around the surface, then snapped onto it. */
+function surfacePoint(p: THREE.Vector3, n: THREE.Vector3): void {
+  const shell = 0.03;
   for (;;) {
-    const y = -0.95 + rand() * (0.5 + 0.95);
-    const [w, d] = torsoProfile(y);
-    if (rand() * 2.4 > w + d) continue;
-    const a = rand() * Math.PI * 2;
-    const c = Math.cos(a);
-    const sn = Math.sin(a);
-    // superellipse cross-section (boxy shoulders, round chest)
-    const e = 2 / 2.6;
-    const x = Math.sign(c) * Math.pow(Math.abs(c), e) * w;
-    const z = Math.sign(sn) * Math.pow(Math.abs(sn), e) * d;
-    out.set(x, y, z - 0.04);
+    p.set(-1.05 + rand() * 2.1, -1.05 + rand() * 2.62, -0.42 + rand() * 0.95);
+    if (Math.abs(figureSdf(p.x, p.y, p.z)) > shell) continue;
+    project(p, n);
+    sdfNormal(p.x, p.y, p.z, n, false); // light by the smooth form
     return;
   }
 }
 
-/** Eye slit point in local face coordinates (before head rotation). */
-function eyePoint(out: THREE.Vector3, side: number): void {
-  // thin almond: wide, slightly drooping at the outer corner
+/** Eye slit points, sitting just in front of the sockets. */
+function eyePoint(p: THREE.Vector3, side: number): void {
   const t = rand() * 2 - 1;
-  const half = 0.085;
-  const x = t * half;
-  const thick = 0.022 * Math.sqrt(Math.max(0, 1 - t * t));
-  const y = (rand() * 2 - 1) * thick - 0.012 * t * t - 0.006 * side * t;
-  const ex = EYE_X * side + x;
-  const ey = EYE_Y + y;
-  // sit on the face surface
-  const nx = (ex - HEAD_C.x) / HEAD_R.x;
-  const ny = (ey - HEAD_C.y) / HEAD_R.y;
-  const nz = Math.sqrt(Math.max(0.02, 1 - nx * nx - ny * ny));
-  out.set(ex, ey, HEAD_C.z + nz * HEAD_R.z + 0.035);
+  const half = 0.068;
+  const thick = 0.011 * Math.sqrt(Math.max(0, 1 - t * t));
+  const x = EYE_X * side + t * half;
+  const y = EYE_Y + (rand() * 2 - 1) * thick - 0.01 * t * t - 0.006 * side * t;
+  // march in from the front until we touch the face
+  let z = 0.6;
+  for (let k = 0; k < 60 && figureSdf(x, y, z) > 0.002; k++) z -= Math.max(0.002, figureSdf(x, y, z));
+  p.set(x, y, z + 0.018);
 }
 
 /* ------------------------------ shaders ------------------------------ */
@@ -164,10 +186,12 @@ void main(){
     p.y = ${EYE_Y.toFixed(3)} + (p.y - ${EYE_Y.toFixed(3)}) * max(0.06, uEyes);
   }
 
-  // head (and part of the neck) turns around a pivot at the base of the skull
-  float hw = aPart > 1.5 ? 1.0 : (aPart > 0.5 ? clamp((p.y - 0.42) / 0.34, 0.0, 1.0) * 0.6 : 0.0);
+  // head (and the top of the neck) turns around a pivot at the base of the skull
+  float hw = smoothstep(0.46, 0.8, position.y) * (1.0 - step(0.5, abs(position.x)));
   vec3 pivot = vec3(0.0, 0.66, 0.0);
-  p = pivot + rotY(uHead.x * hw) * rotX(uHead.y * hw) * (p - pivot);
+  mat3 headRot = rotY(uHead.x * hw) * rotX(uHead.y * hw);
+  p = pivot + headRot * (p - pivot);
+  vec3 nrm = headRot * normal;
 
   // breathing (slower and deeper when asleep)
   float breath = sin(uTime * mix(0.9, 1.4, uWake));
@@ -241,7 +265,7 @@ void main(){
       glow += amt * (beat * 0.6 * (1.0 - recruit) + recruit * (0.7 - ph * 1.4));
     } else if (uMode < 5.5) {
       // PROGRESS: light fills him from the ground up to your completion level
-      float level = mix(-0.95, 1.55, uProgress);
+      float level = mix(-0.3, 1.55, uProgress);
       float filled = 1.0 - step(level, position.y);
       float edge = exp(-abs(position.y - level) * 16.0);
       glow += amt * (filled * 0.6 - (1.0 - filled) * 0.45 + edge * (1.3 + 0.5 * sin(uTime * 6.0 + aRand.x * 20.0)));
@@ -251,7 +275,7 @@ void main(){
       glow += spark * amt * (1.2 - cy);
     } else {
       // SYSTEMS: a scan line sweeps him; whatever it touches snaps to a grid
-      float scanY = mix(-0.95, 1.7, fract(uTime * 0.32));
+      float scanY = mix(-0.3, 1.7, fract(uTime * 0.32));
       float near = exp(-abs(p.y - scanY) * 12.0);
       vec3 g = floor(p / 0.065 + 0.5) * 0.065;
       p = mix(p, g, near * amt * (1.0 - isEye));
@@ -277,23 +301,32 @@ void main(){
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
 
-  float sz = uSize * (0.55 + aRand.y * 1.05);
-  if (isEye > 0.5) sz *= 1.8;
+  float sz = uSize * (0.6 + aRand.y * 0.8);
+  if (isEye > 0.5) sz *= 1.5;
   float inFlight = (1.0 - e) * step(0.001, t);
   sz *= 1.0 + inFlight * 0.8;
   gl_PointSize = sz * uPR * (10.0 / -mv.z);
 
-  // fade the chest out into darkness, like a bust in a spotlight
-  float chestFade = mix(smoothstep(-0.95, -0.25, position.y), 1.0, recruit * amt * step(0.5, uMode) * (1.0 - step(4.5, uMode)));
+  // the chest runs off into darkness below the frame
+  float chestFade = mix(smoothstep(-0.95, -0.3, position.y), 1.0, recruit * amt * step(0.5, uMode) * (1.0 - step(4.5, uMode)));
+  // rim light: stars on the outline (surface edge-on to you) burn; the ones facing you barely show
+  vec3 nV = normalize(normalMatrix * nrm);
+  float rim = 1.0 - abs(nV.z);
+  float shell = mix(0.2, 1.15, pow(rim, 1.8));
+  shell = mix(shell, 1.0, clamp(max(inFlight, recruit * amt * step(0.5, uMode)), 0.0, 1.0));
+  // the eyes' light spills onto the brow and cheeks
+  vec2 eL = position.xy - vec2(-${EYE_X.toFixed(3)}, ${EYE_Y.toFixed(3)});
+  vec2 eR = position.xy - vec2(${EYE_X.toFixed(3)}, ${EYE_Y.toFixed(3)});
+  float spill = (exp(-dot(eL, eL * vec2(1.0, 2.2)) / 0.006) + exp(-dot(eR, eR * vec2(1.0, 2.2)) / 0.006)) * step(0.2, position.z) * uEyes;
   float bright = mix(0.55, 1.0, uWake) + uSpeak * 0.35;
-  float a = (aPart > 2.5) ? uEyes * (0.6 + 0.4 * uWake) : bright * chestFade;
+  float a = (aPart > 2.5) ? uEyes * (0.45 + 0.35 * uWake) : bright * chestFade * shell + spill * 0.9;
   a *= (1.0 - drifter * cyc);
   a *= mix(1.0, 0.55, uScatter);
   a *= step(0.0001, t);                        // not yet launched → invisible
   a *= 1.0 + inFlight * 1.6;                   // streaking stars burn brighter
   if (aPart < 2.5) a *= max(0.0, 1.0 + glow);
   vAlpha = a;
-  vHeat = isEye > 0.5 ? 1.0 : aRand.z * 0.6 + inFlight * 0.6 + clamp(glow * 0.35, 0.0, 0.5);
+  vHeat = isEye > 0.5 ? 1.0 : aRand.z * 0.35 + rim * 0.45 + spill * 0.8 + inFlight * 0.6 + clamp(glow * 0.35, 0.0, 0.5);
 }
 `;
 
@@ -303,10 +336,9 @@ varying float vHeat;
 void main(){
   vec2 c = gl_PointCoord - 0.5;
   float d = length(c);
-  float a = smoothstep(0.5, 0.0, d);
-  a = a * a;
-  vec3 warm = vec3(1.0, 0.76, 0.46);
-  vec3 hot  = vec3(1.0, 0.95, 0.86);
+  float a = smoothstep(0.5, 0.18, d);
+  vec3 warm = vec3(1.0, 0.78, 0.5);
+  vec3 hot  = vec3(1.0, 0.96, 0.9);
   vec3 col = mix(warm, hot, vHeat);
   gl_FragColor = vec4(col * a * vAlpha, a * vAlpha);
 }
@@ -348,44 +380,37 @@ export function createStarFigure(
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 
   // ---- geometry ----
-  const total = COUNTS.torso + COUNTS.neck + COUNTS.head + COUNTS.eye;
+  const total = COUNTS.surface + COUNTS.eye;
   const pos = new Float32Array(total * 3);
+  const nor = new Float32Array(total * 3);
   const rnd = new Float32Array(total * 4);
   const part = new Float32Array(total);
   const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
   let i = 0;
   const push = (k: number) => {
-    pos[i * 3] = v.x;
-    pos[i * 3 + 1] = v.y;
-    pos[i * 3 + 2] = v.z;
-    rnd[i * 4] = rand();
-    rnd[i * 4 + 1] = rand();
-    rnd[i * 4 + 2] = rand();
-    rnd[i * 4 + 3] = rand();
+    pos.set([v.x, v.y, v.z], i * 3);
+    nor.set([n.x, n.y, n.z], i * 3);
+    rnd.set([rand(), rand(), rand(), rand()], i * 4);
     part[i] = k;
     i++;
   };
-  for (let n = 0; n < COUNTS.torso; n++) {
-    torsoPoint(v);
-    push(0);
+  for (let c = 0; c < COUNTS.surface; c++) {
+    surfacePoint(v, n);
+    // 0 torso, 1 neck, 2 head (head stars arrive a touch later in the burst)
+    push(v.y > 0.66 && Math.abs(v.x) < 0.45 ? 2 : v.y > 0.38 && Math.abs(v.x) < 0.32 ? 1 : 0);
   }
-  for (let n = 0; n < COUNTS.neck; n++) {
-    neckPoint(v);
-    push(1);
-  }
-  for (let n = 0; n < COUNTS.head; n++) {
-    headPoint(v);
-    push(2);
-  }
-  for (let n = 0; n < COUNTS.eye; n++) {
-    eyePoint(v, n % 2 ? 1 : -1);
+  for (let c = 0; c < COUNTS.eye; c++) {
+    eyePoint(v, c % 2 ? 1 : -1);
+    n.set(0, 0, 1);
     push(3);
   }
   // eyes never drift
-  for (let n = total - COUNTS.eye; n < total; n++) rnd[n * 4 + 3] = 0.5 + rand() * 0.5;
+  for (let c = total - COUNTS.eye; c < total; c++) rnd[c * 4 + 3] = 0.5 + rand() * 0.5;
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('aRand', new THREE.BufferAttribute(rnd, 4));
   geo.setAttribute('aPart', new THREE.BufferAttribute(part, 1));
 
@@ -401,7 +426,7 @@ export function createStarFigure(
     uMode: { value: 0 },
     uModeAmt: { value: 0 },
     uProgress: { value: 0 },
-    uSize: { value: 2.7 },
+    uSize: { value: 1.15 },
     uPR: { value: renderer.getPixelRatio() },
   };
   const mat = new THREE.ShaderMaterial({
@@ -418,19 +443,19 @@ export function createStarFigure(
   scene.add(points);
 
   // ---- layout ----
-  const LOOK_Y = 0.36;
+  const LOOK_Y = 0.79;
   let figScreen = { x: 0, y: 0, r: 200 };
   function resize(): void {
     const w = Math.max(1, host.clientWidth);
     const h = Math.max(1, host.clientHeight);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // keep ~2.5 units of height and ~2.6 units of width in view
+    // crown near the top, cropped at the chest (y ≈ -0.3 at the bottom edge), shoulders in view
     const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const distH = 2.5 / (2 * tanH * 0.54); // figure ≈ 54% of the height
-    const distW = 2.7 / (2 * tanH * camera.aspect * 0.92);
+    const distH = 2.2 / (2 * tanH);
+    const distW = 2.25 / (2 * tanH * camera.aspect);
     const dist = Math.max(distH, distW);
-    camera.position.set(0, LOOK_Y + 0.1, dist);
+    camera.position.set(0, LOOK_Y + 0.04, dist);
     camera.lookAt(0, LOOK_Y, 0);
     camera.updateProjectionMatrix();
     uniforms.uPR.value = renderer.getPixelRatio() * (h / 820);
@@ -443,8 +468,8 @@ export function createStarFigure(
 
     // screen-space centre/size of the head+shoulders for the wake zone
     const rect = host.getBoundingClientRect();
-    const c = new THREE.Vector3(0, 0.55, 0).project(camera);
-    const top = new THREE.Vector3(0, 1.55, 0).project(camera);
+    const c = new THREE.Vector3(0, 0.8, 0).project(camera);
+    const top = new THREE.Vector3(0, 1.52, 0).project(camera);
     figScreen = {
       x: rect.left + (c.x * 0.5 + 0.5) * rect.width,
       y: rect.top + (-c.y * 0.5 + 0.5) * rect.height,

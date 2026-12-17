@@ -212,7 +212,13 @@ body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 
 
 /* ---------------- the screen opens beside him ---------------- */
 :root { --sheet-w: min(880px, 64vw); }
-.home-stage { transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: 50% 50%; }
+.home-stage {
+  transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: 50% 50%;
+  /* he is cropped at the chest; when he steps aside the crop fades instead of cutting */
+  -webkit-mask: linear-gradient(to top, transparent 0, #000 16%);
+  mask: linear-gradient(to top, transparent 0, #000 16%);
+}
 .home-name,
 .home-caption,
 .home-dock { transition: left 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.4s ease; }
