@@ -48,6 +48,29 @@
     <header class="home-hud">
       <div class="home-id"><b id="homeCallsign">—</b><span id="homeCountdown"></span></div>
     </header>
+    <!-- the record player: what is playing on Spotify, or sound generated on this device -->
+    <div class="record" id="record">
+      <button type="button" class="record-text" id="recordText" aria-haspopup="true" aria-expanded="false" aria-controls="recordMenu">
+        <i id="recordKicker">On the record</i>
+        <b id="recordTitle">Brown noise</b>
+        <span id="recordSub">Press the record to play</span>
+      </button>
+      <button type="button" class="record-disc" id="recordDisc" aria-label="Play or pause the record">
+        <span class="record-vinyl"><span class="record-label" id="recordLabel"></span></span>
+        <span class="record-arm" aria-hidden="true"></span>
+      </button>
+      <div class="record-menu" id="recordMenu" hidden>
+        <div class="record-menu-kicker">Ambience, made here</div>
+        <div class="record-choices" id="recordChoices">
+          <button type="button" data-noise="brown">Brown</button>
+          <button type="button" data-noise="pink">Pink</button>
+          <button type="button" data-noise="white">White</button>
+          <button type="button" data-noise="rain">Rain</button>
+        </div>
+        <label class="record-vol">Volume <input type="range" id="recordVolume" class="noise-volume" min="0" max="1" step="0.02"></label>
+        <button type="button" class="record-more" id="recordMusic">Spotify &amp; your music</button>
+      </div>
+    </div>
     <div class="home-name"><span id="homeName">COMPANION</span><i id="homeState">ASLEEP</i></div>
     <p class="home-caption" id="homeCaption" aria-live="polite"></p>
     <div class="home-dock" id="homeDock">
@@ -287,6 +310,18 @@
           <h2 class="page-title">Music</h2>
         </div>
       </header>
+
+      <div class="panel ambience-card">
+        <div class="section-head"><h3>Ambience</h3><span>Made on this device · loops forever</span></div>
+        <div class="record-choices ambience-choices">
+          <button type="button" data-noise="brown">Brown</button>
+          <button type="button" data-noise="pink">Pink</button>
+          <button type="button" data-noise="white">White</button>
+          <button type="button" data-noise="rain">Rain</button>
+        </div>
+        <label class="record-vol">Volume <input type="range" class="noise-volume" min="0" max="1" step="0.02"></label>
+        <p class="small muted">It plays on the record in the corner of his screen. When a song starts on Spotify, it makes way.</p>
+      </div>
 
       <div class="panel spotify-card" id="spotifyCard">
         <div class="sp-ambient" id="spAmbient" aria-hidden="true"></div>

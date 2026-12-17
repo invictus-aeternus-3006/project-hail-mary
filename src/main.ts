@@ -26,6 +26,7 @@ import {
 } from './features/tars';
 import { createStarFigure, type FigureController, type FigureState, type FigureTopic } from './features/starFigure';
 import { HELP_LINES, parseCommand, rankMatches, type Command } from './features/commands';
+import { createNoisePlayer, NOISE_LABEL, type NoiseColor } from './features/noise';
 import {
   ensurePermission,
   entriesFromFileList,
@@ -884,9 +885,15 @@ async function bootstrap(): Promise<void> {
       }
       case 'noise':
         perform('music');
-        return `The record player with ${c.color === 'rain' ? 'rain' : `${c.color} noise`} is the next thing being built. It isn't playing yet, and I won't pretend it is.`;
+        await noise.play(c.color);
+        return `${NOISE_LABEL[c.color]} is on the record, looping softly. Say pause when you want quiet.`;
       case 'media': {
         perform('music', 2600);
+        // the record player's own sound first
+        if (noise.isPlaying() && (c.action === 'pause' || c.action === 'resume')) {
+          if (c.action === 'pause') noise.stop();
+          return c.action === 'pause' ? 'Quiet now.' : `${NOISE_LABEL[noise.color()]} is already playing.`;
+        }
         const localLoaded = audioIndex >= 0 && !!audioEl.src;
         if (localLoaded && (!isSpotifyConnected() || !audioEl.paused || c.action === 'resume')) {
           if (c.action === 'pause') audioEl.pause();
@@ -897,6 +904,10 @@ async function bootstrap(): Promise<void> {
         if (isSpotifyConnected()) {
           await spotifyAction(c.action === 'resume' ? 'play' : c.action);
           return c.action === 'pause' ? 'Pausing Spotify.' : c.action === 'resume' ? 'Resuming Spotify.' : 'Skipping.';
+        }
+        if (c.action === 'resume') {
+          await noise.play();
+          return `Nothing else was playing, so I put ${NOISE_LABEL[noise.color()].toLowerCase()} on the record.`;
         }
         return 'Nothing is playing that I can control. Load local audio in Music or link Spotify.';
       }
@@ -2249,6 +2260,96 @@ async function bootstrap(): Promise<void> {
 
   // ==================== SPOTIFY NOW PLAYING ====================
   let np: NowPlaying | null = null;
+
+  // ==================== THE RECORD PLAYER ====================
+  // Shows the Spotify track when one is playing; otherwise plays sound generated on this device.
+  const noise = createNoisePlayer();
+  const recordEl = $('record');
+  const recordMenu = $('recordMenu');
+  const noiseVols = Array.from(document.querySelectorAll<HTMLInputElement>('.noise-volume'));
+  noiseVols.forEach((v) => (v.value = String(noise.volume())));
+  function spotifyOnRecord(): boolean {
+    return isSpotifyConnected() && !!np && np.isPlaying;
+  }
+  function renderRecord(): void {
+    if (!recordEl) return;
+    const set = (id: string, v: string) => {
+      const el = $(id);
+      if (el) el.textContent = v;
+    };
+    const label = $('recordLabel');
+    let spinning = false;
+    if (spotifyOnRecord() && np) {
+      spinning = true;
+      set('recordKicker', 'Spotify');
+      set('recordTitle', np.title);
+      set('recordSub', np.artists);
+      if (label) label.style.backgroundImage = np.art ? `url("${np.art}")` : '';
+    } else if (noise.isPlaying()) {
+      spinning = true;
+      set('recordKicker', 'On the record');
+      set('recordTitle', NOISE_LABEL[noise.color()]);
+      set('recordSub', 'Looping softly');
+      if (label) label.style.backgroundImage = '';
+    } else if (isSpotifyConnected() && np) {
+      set('recordKicker', 'Spotify · paused');
+      set('recordTitle', np.title);
+      set('recordSub', np.artists);
+      if (label) label.style.backgroundImage = np.art ? `url("${np.art}")` : '';
+    } else {
+      set('recordKicker', 'On the record');
+      set('recordTitle', NOISE_LABEL[noise.color()]);
+      set('recordSub', 'Press the record to play');
+      if (label) label.style.backgroundImage = '';
+    }
+    recordEl.classList.toggle('is-spinning', spinning);
+    recordEl.classList.toggle('is-spotify', isSpotifyConnected() && !!np && (spinning ? spotifyOnRecord() : !noise.isPlaying()));
+    document.querySelectorAll<HTMLButtonElement>('[data-noise]').forEach((b) => {
+      b.classList.toggle('on', noise.isPlaying() && b.dataset.noise === noise.color());
+    });
+  }
+  noise.onChange(renderRecord);
+  $('recordDisc')?.addEventListener('click', async () => {
+    if (spotifyOnRecord()) {
+      await spotifyAction('pause');
+    } else if (noise.isPlaying()) {
+      noise.stop();
+    } else if (isSpotifyConnected() && np) {
+      await spotifyAction('play');
+    } else {
+      await noise.play();
+    }
+    renderRecord();
+  });
+  const setMenu = (open: boolean) => {
+    if (!recordMenu) return;
+    recordMenu.hidden = !open;
+    $('recordText')?.setAttribute('aria-expanded', String(open));
+  };
+  $('recordText')?.addEventListener('click', () => setMenu(!!recordMenu?.hidden));
+  document.addEventListener('pointerdown', (e) => {
+    if (recordEl && !recordEl.contains(e.target as Node)) setMenu(false);
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-noise]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const c = b.dataset.noise as NoiseColor;
+      if (noise.isPlaying() && noise.color() === c) noise.stop();
+      else {
+        if (spotifyOnRecord()) await spotifyAction('pause');
+        await noise.play(c);
+      }
+    });
+  });
+  noiseVols.forEach((v) =>
+    v.addEventListener('input', () => {
+      noise.setVolume(Number(v.value));
+      noiseVols.forEach((o) => o !== v && (o.value = v.value));
+    })
+  );
+  $('recordMusic')?.addEventListener('click', () => {
+    setMenu(false);
+    showPage('music');
+  });
   const PLAY_ICON = '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>';
   const PAUSE_ICON = '<svg viewBox="0 0 24 24"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg>';
   const fmtMs = (ms: number) => {
@@ -2281,6 +2382,9 @@ async function bootstrap(): Promise<void> {
     $('spIdle')?.classList.toggle('hide', !connected || !!np);
     $('npBar')?.classList.toggle('hide', !connected || !np);
     document.body.classList.toggle('has-np', connected && !!np);
+    // when a song starts on Spotify, the generated sound makes way for it
+    if (np?.isPlaying && noise.isPlaying()) noise.stop();
+    renderRecord();
 
     const redirect = $('spRedirect');
     if (redirect) redirect.textContent = spotifyRedirectUri();
