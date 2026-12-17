@@ -144,8 +144,6 @@ async function bootstrap(): Promise<void> {
   let sessions: StudySession[] = [];
   let archiveFiles: ArchiveFileMeta[] = [];
   let selectedDate = '';
-  let calYear = 2026;
-  let calMonth = 11; // 0-indexed: 11 = December 2026
   let currentScreen: ScreenId = 'control';
   const prefs = loadPreferences();
 
@@ -751,8 +749,6 @@ async function bootstrap(): Promise<void> {
   });
 
   $('quickAddTask')?.addEventListener('click', openTaskModal);
-  $('quickGoCalendar')?.addEventListener('click', () => showPage('calendar'));
-  $('quickGoArchive')?.addEventListener('click', () => showPage('archive'));
 
   // ==================== STUDY TIMER (TIMESTAMP-BACKED) ====================
   let timerState: PersistedTimerState = (() => {
@@ -864,48 +860,55 @@ async function bootstrap(): Promise<void> {
   });
 
   // ==================== MONTHLY CALENDAR & EXAMS ====================
+  /** Mission window: today through 30 December (14 days if already past it). */
+  function calendarRange(): string[] {
+    const start = new Date();
+    start.setHours(12, 0, 0, 0);
+    let end = new Date(start.getFullYear(), 11, 30, 12);
+    if (end < start) end = new Date(start.getTime() + 13 * 86400000);
+    const days: string[] = [];
+    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) days.push(toIsoDate(d));
+    return days;
+  }
+
   function renderCalendar(): void {
     const titleEl = $('calMonthTitle');
     const grid = $('dateGrid');
     if (!grid) return;
 
-    const firstDay = new Date(calYear, calMonth, 1);
-    const monthName = firstDay.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
-    if (titleEl) titleEl.textContent = monthName;
-
-    const startWeekday = firstDay.getDay();
-    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-    const cells: string[] = [];
-
-    for (let i = 0; i < startWeekday; i++) {
-      cells.push('<div class="cal-cell outside" aria-hidden="true"></div>');
+    const days = calendarRange();
+    const today = days[0];
+    const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => parseIsoDate(iso).toLocaleDateString('en-IN', o);
+    if (titleEl) {
+      titleEl.textContent = `${fmt(days[0], { day: 'numeric', month: 'short' })} – ${fmt(days[days.length - 1], {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })} · ${days.length} DAYS`.toUpperCase();
     }
 
-    for (let d = 1; d <= daysInMonth; d++) {
-      const iso = `${calYear}-${pad2(calMonth + 1)}-${pad2(d)}`;
+    const cells: string[] = days.map((iso) => {
       const exam = state.exams.find((e) => e.date === iso);
       const dayTasks = state.tasks.filter((t) => t.date === iso);
-      const hasPending = dayTasks.some((t) => !t.done);
-      const hasDone = dayTasks.some((t) => t.done);
+      const pending = dayTasks.filter((t) => !t.done).length;
+      const doneCount = dayTasks.length - pending;
       const isSelected = selectedDate === iso;
-
       const dots: string[] = [];
-      if (exam) dots.push('<i style="background:var(--red)" title="Exam"></i>');
-      if (hasPending) dots.push('<i style="background:var(--amber)" title="Pending"></i>');
-      if (hasDone) dots.push('<i style="background:var(--green)" title="Done"></i>');
-
-      cells.push(
-        `<button type="button" class="cal-cell${isSelected ? ' selected' : ''}${
-          exam ? ' has-exam' : ''
-        }" data-date="${iso}">
-          <span class="cal-day-num">${d}</span>
-          <div class="cal-dots">${dots.join('')}</div>
-        </button>`
-      );
-    }
+      if (exam) dots.push('<i class="dot exam" title="Exam"></i>');
+      if (pending) dots.push('<i class="dot pending" title="Pending"></i>');
+      if (doneCount) dots.push('<i class="dot done" title="Done"></i>');
+      return `<button type="button" class="day-tile${isSelected ? ' selected' : ''}${exam ? ' has-exam' : ''}${
+        iso === today ? ' is-today' : ''
+      }" data-date="${iso}">
+          <span class="day-wd">${iso === today ? 'TODAY' : fmt(iso, { weekday: 'short' }).toUpperCase()}</span>
+          <span class="day-num">${fmt(iso, { day: 'numeric' })}</span>
+          <span class="day-note">${exam ? escHtml(exam.name) : dayTasks.length ? `${dayTasks.length} task${dayTasks.length === 1 ? '' : 's'}` : ''}</span>
+          <span class="day-dots">${dots.join('')}</span>
+        </button>`;
+    });
 
     grid.innerHTML = cells.join('');
-    grid.querySelectorAll<HTMLButtonElement>('.cal-cell[data-date]').forEach((btn) => {
+    grid.querySelectorAll<HTMLButtonElement>('.day-tile[data-date]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedDate = btn.dataset.date || '';
         const dateView = $('examDateView') as HTMLInputElement | null;
@@ -947,30 +950,6 @@ async function bootstrap(): Promise<void> {
       });
     }
   }
-
-  $('calPrevMonth')?.addEventListener('click', () => {
-    calMonth -= 1;
-    if (calMonth < 0) {
-      calMonth = 11;
-      calYear -= 1;
-    }
-    renderCalendar();
-  });
-
-  $('calNextMonth')?.addEventListener('click', () => {
-    calMonth += 1;
-    if (calMonth > 11) {
-      calMonth = 0;
-      calYear += 1;
-    }
-    renderCalendar();
-  });
-
-  $('calJumpDec')?.addEventListener('click', () => {
-    calYear = 2026;
-    calMonth = 11;
-    renderCalendar();
-  });
 
   $('saveExam')?.addEventListener('click', () => {
     if (!selectedDate) {
@@ -1409,7 +1388,11 @@ async function bootstrap(): Promise<void> {
   function renderMissionControl(): void {
     const today = toIsoDate(now);
     const todayLabel = $('todayLabel');
-    if (todayLabel) todayLabel.textContent = formatDisplayDate(today).toUpperCase();
+    if (todayLabel) {
+      todayLabel.textContent = parseIsoDate(today)
+        .toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })
+        .toUpperCase();
+    }
 
     const total = state.tasks.length;
     const done = state.tasks.filter((t) => t.done).length;
@@ -1419,17 +1402,11 @@ async function bootstrap(): Promise<void> {
     const overallBar = $('overallBar');
     const statDone = $('statDone');
     const statTotal = $('statTotal');
-    const statExams = $('statExams');
-    const statStreak = $('statStreak');
 
     if (statProgress) statProgress.textContent = `${pct}%`;
     if (overallBar) overallBar.style.width = `${pct}%`;
     if (statDone) statDone.textContent = String(done);
-    if (statTotal) statTotal.textContent = `${total} TOTAL OBJECTIVES`;
-    if (statExams) statExams.textContent = String(state.exams.length);
-
-    const streakDates = new Set(state.tasks.filter((t) => t.done).map((t) => t.date));
-    if (statStreak) statStreak.textContent = String(streakDates.size);
+    if (statTotal) statTotal.textContent = `/ ${total} CLEARED`;
 
     const upcoming = state.exams
       .filter((e) => e.date >= today)
@@ -1468,7 +1445,7 @@ async function bootstrap(): Promise<void> {
               </div>`
             )
             .join('')
-        : '<p class="small muted">No objectives scheduled for today. Use "+ NEW OBJECTIVE" below to add one.</p>';
+        : '<p class="small muted mc-empty">Nothing scheduled today.</p>';
 
       todayEl.querySelectorAll<HTMLInputElement>('[data-ctrl-toggle]').forEach((cb) => {
         cb.addEventListener('change', () => {
@@ -1479,21 +1456,6 @@ async function bootstrap(): Promise<void> {
           }
         });
       });
-    }
-
-    const upEl = $('upcomingExams');
-    if (upEl) {
-      upEl.innerHTML = upcoming.length
-        ? upcoming
-            .slice(0, 5)
-            .map(
-              (e) => `<div class="exam-row">
-                <span>${escHtml(e.name)}</span>
-                <span class="accent-amber">${escHtml(formatDisplayDate(e.date))}</span>
-              </div>`
-            )
-            .join('')
-        : '<p class="small muted">No upcoming exam dates plotted.</p>';
     }
 
     const rText = $('readinessText');

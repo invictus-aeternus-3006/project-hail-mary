@@ -76,86 +76,57 @@
 
     <!-- 01 / MISSION CONTROL -->
     <section class="page active" id="page-control">
-      <div class="hero">
+      <header class="mc-head">
         <div>
-          <div class="kicker">// COMMAND DECK — <span id="todayLabel"></span></div>
-          <h2>Mission<br>Control.</h2>
+          <div class="kicker" id="todayLabel"></div>
+          <h2 class="mc-title">Mission Control</h2>
         </div>
-        <div class="countdown">
+        <div class="mc-countdown">
           <b id="nextCountdown">--</b>
-          <span id="countdownLabel">DAYS TO NEXT EXAM</span>
+          <span id="countdownLabel">NO EXAMS SCHEDULED</span>
         </div>
+      </header>
+
+      <div class="mc-progress">
+        <div class="mc-progress-top">
+          <span>MISSION COMPLETION</span>
+          <span><b id="statDone">0</b> <i id="statTotal">/ 0 CLEARED</i> · <strong id="statProgress">0%</strong></span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="overallBar"></div></div>
       </div>
 
-      <div class="grid stats">
-        <div class="panel stat">
-          <label>MISSION COMPLETION</label>
-          <strong id="statProgress">0%</strong>
-          <small>ALL ASSIGNED OBJECTIVES</small>
-          <div class="progress-track" style="margin-top:12px"><div class="progress-fill" id="overallBar"></div></div>
-        </div>
-        <div class="panel stat">
-          <label>MISSIONS CLEARED</label>
-          <strong id="statDone" class="accent-green">0</strong>
-          <small id="statTotal">0 TOTAL OBJECTIVES</small>
-        </div>
-        <div class="panel stat">
-          <label>EXAMS LOCKED IN</label>
-          <strong id="statExams" class="accent-amber">0</strong>
-          <small>SCHEDULED MILESTONES</small>
-        </div>
-        <div class="panel stat">
-          <label>ACTIVE STREAK</label>
-          <strong id="statStreak" class="accent-warm">0</strong>
-          <small>CONSECUTIVE DAYS WITH A WIN</small>
-        </div>
-      </div>
-
-      <div class="grid main-grid">
-        <div class="panel">
+      <div class="mc-grid">
+        <div class="panel mc-brief">
           <div class="section-head">
-            <h3>Today's Mission Brief</h3>
+            <h3>Today</h3>
             <span id="todayTaskCount">0 OBJECTIVES</span>
           </div>
           <div class="mission-list" id="todayMissions"></div>
-          <div class="divider"></div>
-          <div class="quick-actions-row">
-            <button class="btn primary" id="quickAddTask">+ NEW OBJECTIVE</button>
-            <button class="btn" id="quickGoCalendar">PLOT EXAMS</button>
-            <button class="btn" id="quickGoArchive">OPEN ARCHIVE</button>
-          </div>
+          <button class="btn primary mc-add" id="quickAddTask">+ NEW OBJECTIVE</button>
         </div>
 
-        <div class="side-stack">
-          <div class="panel side-card">
-            <h3>STUDY TIMER</h3>
-            <div class="timer-display" id="studyTimerDisplay">00:00:00</div>
-            <div class="form-grid" style="margin-top:10px">
-              <div class="field-wrap">
-                <label class="field">Subject</label>
-                <input class="input" id="timerSubject" placeholder="e.g. Signals &amp; Systems">
-              </div>
-              <div class="field-wrap">
-                <label class="field">Module / Topic</label>
-                <input class="input" id="timerTopic" placeholder="Optional topic">
-              </div>
+        <div class="panel mc-timer">
+          <div class="section-head"><h3>Study Timer</h3></div>
+          <div class="timer-display" id="studyTimerDisplay">00:00:00</div>
+          <div class="form-grid">
+            <div class="field-wrap">
+              <label class="field">Subject</label>
+              <input class="input" id="timerSubject" placeholder="e.g. Signals &amp; Systems">
             </div>
-            <div class="timer-controls">
-              <button class="btn primary" id="timerStartBtn">START</button>
-              <button class="btn" id="timerPauseBtn" disabled>PAUSE</button>
-              <button class="btn" id="timerStopBtn" disabled>SAVE &amp; STOP</button>
-              <button class="btn ghost" id="timerResetBtn">RESET</button>
+            <div class="field-wrap">
+              <label class="field">Topic</label>
+              <input class="input" id="timerTopic" placeholder="Optional">
             </div>
-            <p class="small muted" id="timerStatusLine" style="margin:8px 0 0">Timer idle. Elapsed time is timestamp-backed across reloads.</p>
           </div>
-
-          <div class="panel side-card">
-            <h3>UPCOMING DEPLOYMENTS</h3>
-            <div id="upcomingExams"></div>
+          <div class="timer-controls">
+            <button class="btn primary" id="timerStartBtn">START</button>
+            <button class="btn" id="timerPauseBtn" disabled>PAUSE</button>
+            <button class="btn" id="timerStopBtn" disabled>SAVE</button>
+            <button class="btn ghost" id="timerResetBtn">RESET</button>
           </div>
+          <p class="small muted" id="timerStatusLine">Timer idle.</p>
         </div>
       </div>
-
     </section>
 
     <!-- 02 / CALENDAR -->
@@ -169,22 +140,14 @@
 
       <div class="panel" style="padding:19px">
         <div class="cal-header">
-          <button class="btn ghost" id="calPrevMonth" type="button">← PREV</button>
-          <h3 id="calMonthTitle">DECEMBER 2026</h3>
-          <div style="display:flex;gap:8px;align-items:center">
-            <button class="btn ghost" id="calJumpDec" type="button">DEC 2026</button>
-            <button class="btn ghost" id="calNextMonth" type="button">NEXT →</button>
+          <h3 id="calMonthTitle">—</h3>
+          <div class="cal-legend">
+            <span><i class="dot exam"></i> Exam</span>
+            <span><i class="dot pending"></i> Pending</span>
+            <span><i class="dot done"></i> Done</span>
           </div>
         </div>
-        <div class="cal-legend">
-          <span><i class="dot exam"></i> Exam</span>
-          <span><i class="dot pending"></i> Pending</span>
-          <span><i class="dot done"></i> Completed</span>
-        </div>
-        <div class="cal-weekdays">
-          <span>SUN</span><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span>
-        </div>
-        <div class="date-grid-month" id="dateGrid"></div>
+        <div class="day-board" id="dateGrid"></div>
 
         <div class="divider"></div>
         <div class="form-grid">
