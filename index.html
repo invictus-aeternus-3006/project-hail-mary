@@ -15,6 +15,21 @@
 <script>
   // the browser may offer installation before the app has loaded: keep the offer
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__installPrompt = e; });
+  // where a browser refuses storage (strict privacy settings), keep working for this visit
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try { window[name].getItem('probe'); } catch (err) {
+      var m = {};
+      var mem = {
+        getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; },
+        setItem: function (k, v) { m[k] = String(v); },
+        removeItem: function (k) { delete m[k]; },
+        clear: function () { m = {}; },
+        key: function (i) { return Object.keys(m)[i] || null; },
+        get length() { return Object.keys(m).length; }
+      };
+      try { Object.defineProperty(window, name, { value: mem, configurable: true }); } catch (e2) {}
+    }
+  });
 </script>
 </head>
 <body>

@@ -415,6 +415,7 @@ async function bootstrap(): Promise<void> {
     const inp = $('nameModalInput') as HTMLInputElement | null;
     if (inp) inp.value = '';
     $('nameModal')?.classList.add('open');
+    atlas?.holdAwake(true);
     atlas?.setState('listening', 4000);
     window.setTimeout(() => inp?.focus(), 200);
   }
@@ -439,6 +440,7 @@ async function bootstrap(): Promise<void> {
     }
     if (err) err.style.display = 'none';
     $('nameModal')?.classList.remove('open');
+    atlas?.holdAwake(false);
     if (!state.tourDone) startTour();
     else atlasSay(`${companionName()}. I like it. Thank you.`);
   });
@@ -448,6 +450,7 @@ async function bootstrap(): Promise<void> {
   $('nameModalLater')?.addEventListener('click', () => {
     sessionStorage.setItem('name-later', '1');
     $('nameModal')?.classList.remove('open');
+    atlas?.holdAwake(false);
     if (!state.tourDone) startTour();
     else deliverTarsReturningGreeting();
   });
@@ -507,12 +510,15 @@ async function bootstrap(): Promise<void> {
     if (tourIndex >= 0) return;
     state.tarsIntroCompleted = true;
     tourIndex = 0;
+    // he stays awake and lit while he shows you around
+    atlas?.holdAwake(true);
     document.body.classList.add('touring');
     $('tourBar')?.classList.remove('hide');
     showTourStep();
   }
   async function endTour(): Promise<void> {
     tourIndex = -1;
+    atlas?.holdAwake(false);
     clearTourFocus();
     document.body.classList.remove('touring');
     $('tourBar')?.classList.add('hide');
@@ -556,6 +562,8 @@ async function bootstrap(): Promise<void> {
   }
 
   $('enterBtn')?.addEventListener('click', launchMission);
+  // Spotify signs in by returning to a web address, which a file on disk does not have
+  if (location.protocol === 'file:') $('spFold')?.classList.add('hide');
 
   // ==================== ONBOARDING & ONE-TIME TARS INTRO ====================
   function showOnboard(): void {
@@ -1124,7 +1132,7 @@ async function bootstrap(): Promise<void> {
         const localLoaded = audioIndex >= 0 && !!audioEl.src;
         if (localLoaded && (!isSpotifyConnected() || !audioEl.paused || c.action === 'resume')) {
           if (c.action === 'pause') audioEl.pause();
-          else if (c.action === 'resume') void audioEl.play();
+          else if (c.action === 'resume') playAudio();
           else playTrackAt((audioIndex + (c.action === 'next' ? 1 : -1) + audioQueue.length) % audioQueue.length);
           return c.action === 'pause' ? 'Paused.' : c.action === 'resume' ? 'Resuming.' : `Now: ${audioQueue[audioIndex] ? songName(audioQueue[audioIndex].name) : 'the next song'}.`;
         }
@@ -1389,12 +1397,16 @@ async function bootstrap(): Promise<void> {
     if (!blocking) closeSheet();
   });
   const homeDock = $('homeDock');
+  /** The tour and the naming card keep him awake whatever the pointer does. */
+  const keptAwake = () => document.body.classList.contains('touring') || !!$('nameModal')?.classList.contains('open');
   homeDock?.addEventListener('pointerenter', () => atlas?.holdAwake(true));
   homeDock?.addEventListener('pointerleave', () => {
-    if (document.activeElement !== $('homeAsk')) atlas?.holdAwake(false);
+    if (document.activeElement !== $('homeAsk') && !keptAwake()) atlas?.holdAwake(false);
   });
   $('homeAsk')?.addEventListener('focus', () => atlas?.holdAwake(true));
-  $('homeAsk')?.addEventListener('blur', () => atlas?.holdAwake(false));
+  $('homeAsk')?.addEventListener('blur', () => {
+    if (!keptAwake()) atlas?.holdAwake(false);
+  });
   $('homeAskForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const inp = $('homeAsk') as HTMLInputElement | null;
@@ -2493,6 +2505,12 @@ async function bootstrap(): Promise<void> {
   audioEl.volume = 0.8;
   const audioQueue: LocalAudioTrack[] = [];
   let audioIndex = -1;
+  /** Start the song; an interrupted start (pressing pause or another song at once) is not an error. */
+  const playAudio = () => {
+    audioEl.play().catch((e: unknown) => {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) showToast('That song could not be played. It may be in a format this browser does not read.');
+    });
+  };
   /** A file name as a song title: no extension, no leading track number, no underscores. */
   const songName = (name: string) =>
     name
@@ -2601,7 +2619,7 @@ async function bootstrap(): Promise<void> {
     } else if (noise.isPlaying()) {
       noise.stop();
     } else if (localLoaded()) {
-      if (audioEl.src) void audioEl.play();
+      if (audioEl.src) playAudio();
       else playTrackAt(audioIndex);
     } else if (musicNeedsReconnect && musicHandle) {
       // a click is what the browser needs to allow the folder again
@@ -3132,7 +3150,7 @@ async function bootstrap(): Promise<void> {
       }
       if (audioIndex !== idx) return;
       audioEl.src = track.url;
-      void audioEl.play();
+      playAudio();
       renderAudioUi();
     })();
     renderAudioUi();
@@ -3260,7 +3278,7 @@ async function bootstrap(): Promise<void> {
       playTrackAt(0);
       return;
     }
-    if (audioEl.paused) void audioEl.play();
+    if (audioEl.paused) playAudio();
     else audioEl.pause();
   });
 
@@ -3342,10 +3360,18 @@ async function bootstrap(): Promise<void> {
     if (/Android/i.test(ua)) return 'android';
     return 'desktop';
   };
+  /** Opened as the single shareable file, straight from disk. */
+  const asFile = location.protocol === 'file:';
   function renderInstall(): void {
     const installed = isInstalled();
-    $('introInstall')?.classList.toggle('hide', installed);
+    $('introInstall')?.classList.toggle('hide', installed || asFile);
     const status = $('installStatus');
+    if (status && asFile) {
+      status.textContent =
+        'You opened Project Hail Mary as a file. It works fully here, with no connection; your plan stays in this browser. Keep the file, and open it the same way each time.';
+      $('installOpen')?.classList.add('hide');
+      return;
+    }
     if (status)
       status.textContent = installed
         ? 'Installed: you are using the app itself. It works with no connection.'
@@ -3427,11 +3453,13 @@ async function bootstrap(): Promise<void> {
     show();
     window.clearInterval(dockTimer);
     if (codes.length > 1) dockTimer = window.setInterval(show, 3200);
-    const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+    const local = location.protocol === 'file:' || /^(localhost|127\.|\[::1\])/.test(location.hostname);
     const hint = $('dockHint');
     if (hint)
       hint.textContent = local
-        ? 'This app is running at a private address your phone cannot open. Once it is online at its own address, this code opens it directly; until then, send a dock file instead.'
+        ? location.protocol === 'file:'
+          ? 'This copy is a file on this computer, which your phone cannot open from a code. Send a dock file instead, and open it in the app on your phone.'
+          : 'This app is running at a private address your phone cannot open. Once it is online at its own address, this code opens it directly; until then, send a dock file instead.'
         : 'The plan travels inside the link itself, after the # mark, which browsers never send to any server.';
     $('dockModal')?.classList.add('open');
   }

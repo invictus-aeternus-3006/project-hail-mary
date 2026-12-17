@@ -11,7 +11,20 @@ Run the file again whenever you want to install a newer version.
 This installed copy has its own storage, separate from the one you use while we work on the
 app: carry your plan across with Settings, *Your phone*, *Send a dock file* / *Open a dock file*.
 
+## Sharing it with friends
+
+**Quickest: send the file.** Run `npm run share` (already done for you) and send
+**share/Project Hail Mary.html** by WhatsApp, Drive, email or a pen drive. On a laptop, your
+friend saves it and double-clicks it: it opens in Chrome or Edge and works completely, offline.
+Their plan stays in their own browser. They should keep the file and open it the same way each
+time. (Phones are better served by the link below; most phones will not run an app from a file.)
+
+**Best: a link.** Put it online once (below) and send the address. It opens on any phone or
+laptop, can be installed with its own icon, and the site also offers the single file for download.
+
 ## On your phone: put it online first (free)
+
+Double-click **Publish online.cmd** and follow what it says. The steps below are the same, by hand.
 
 The app is a set of static files, so GitHub Pages can host it at no cost. Once it is
 online it has a proper address your phone can open, install to the home screen, and

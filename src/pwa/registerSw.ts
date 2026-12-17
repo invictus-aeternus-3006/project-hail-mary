@@ -6,7 +6,8 @@ export interface SwStatus {
 }
 
 export async function registerServiceWorker(): Promise<SwStatus> {
-  if (!('serviceWorker' in navigator)) {
+  // opened as a single file from disk: nothing to cache, it is already all here
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') {
     return { supported: false, registered: false };
   }
 

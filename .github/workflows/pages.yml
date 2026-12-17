@@ -28,6 +28,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # the whole app as one file, offered for download from the site itself
+      - run: node scripts/build-single.mjs && cp "share/Project Hail Mary.html" dist/project-hail-mary.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

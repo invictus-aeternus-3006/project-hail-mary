@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "app": "vite build && vite preview --port 5180 --strictPort --open"
+    "app": "vite build && vite preview --port 5180 --strictPort --open",
+    "share": "vite build && node scripts/build-single.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.1",
