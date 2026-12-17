@@ -1,0 +1,19 @@
+{
+  "name": "PROJECT HAIL MARY",
+  "short_name": "HAIL MARY",
+  "description": "Offline-first interstellar exam preparation and study command centre.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050914",
+  "theme_color": "#050914",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

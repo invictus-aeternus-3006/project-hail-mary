@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050608">
+<title>PROJECT HAIL MARY — Interstellar Mission Control</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+</head>
+<body>
+
+<!-- ==================== GARGANTUA CINEMATIC INTRO ==================== -->
+<section id="intro" class="sequence-running" aria-label="Gargantua Launch Sequence">
+  <canvas id="gargantuaCanvas" aria-hidden="true"></canvas>
+  <div class="intro-vignette" aria-hidden="true"></div>
+
+  <div class="intro-copy">
+    <div class="eyebrow" id="introEyebrow">ORBITAL TELEMETRY // GARGANTUA SYSTEM</div>
+    <div class="mission-clock" id="missionClock">
+      <strong id="dDayClock">CALCULATING…</strong>
+      <small>22 DECEMBER 2026 · 09:30 AM IST</small>
+    </div>
+    <h1 id="introTitle" aria-label="PROJECT HAIL MARY"><span id="typewriterTitle"></span><i class="type-cursor"></i></h1>
+    <p class="intro-motto" id="introMotto">
+      A final chance against impossible odds.<br>
+      <b>We go anyway — for everyone waiting at home.</b>
+    </p>
+    <p class="intro-subline" id="introSubline">ONE LAST CHANCE. ONE IMPOSSIBLE JOURNEY. ONE FUTURE WORTH FIGHTING FOR.</p>
+    <button class="launch-control" id="enterBtn" type="button" aria-label="Launch Project Hail Mary">
+      <span class="launch-indicator" aria-hidden="true"></span>
+      <span class="launch-core">
+        <small>ENDURANCE FLIGHT DECK</small>
+        <strong>LAUNCH MISSION</strong>
+      </span>
+      <span class="launch-arrow" aria-hidden="true">↗</span>
+    </button>
+  </div>
+
+  <div class="intro-coordinate">DEEP SPACE TRANSMISSION // 22·12·26</div>
+
+  <div id="irisClose" aria-hidden="true">
+    <i class="iris-panel top"></i>
+    <i class="iris-panel right"></i>
+    <i class="iris-panel bottom"></i>
+    <i class="iris-panel left"></i>
+    <i class="iris-star"></i>
+  </div>
+  <canvas id="launchParticles" aria-hidden="true"></canvas>
+</section>
+
+<!-- ==================== SHARED SPACECRAFT APPLICATION ==================== -->
+<div id="app">
+  <canvas id="spacecraftCanvas" aria-hidden="true"></canvas>
+  <div class="cockpit-grid" aria-hidden="true"></div>
+
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brandmark" aria-hidden="true"><span></span></div>
+        <div>
+          <strong>PROJECT HAIL MARY</strong>
+          <small>ENDURANCE MISSION CONTROL / LOCAL-FIRST</small>
+        </div>
+      </div>
+      <div class="top-right">
+        <span class="status" id="offlineStatus">OFFLINE-FIRST READY</span>
+        <span class="user-chip" id="userChip">UNIDENTIFIED SPECIALIST</span>
+      </div>
+    </header>
+
+    <nav class="nav" aria-label="Mission Control Navigation">
+      <button class="active" data-page="control">01 / MISSION CONTROL</button>
+      <button data-page="calendar">02 / CALENDAR</button>
+      <button data-page="archive">03 / MISSION ARCHIVE</button>
+      <button data-page="log">04 / MISSION LOG</button>
+      <button data-page="music">05 / MUSIC</button>
+      <button data-page="systems">06 / SYSTEMS &amp; SYNC</button>
+    </nav>
+
+    <!-- 01 / MISSION CONTROL -->
+    <section class="page active" id="page-control">
+      <div class="hero">
+        <div>
+          <div class="kicker">// COMMAND DECK — <span id="todayLabel"></span></div>
+          <h2>Mission<br>Control.</h2>
+          <p id="welcomeLine">Flight deck active. Every completed objective moves the mission closer to deployment.</p>
+        </div>
+        <div class="countdown">
+          <b id="nextCountdown">--</b>
+          <span id="countdownLabel">DAYS TO NEXT EXAM</span>
+        </div>
+      </div>
+
+      <div class="panel tars-brief-banner" id="tarsBriefBanner">
+        <div class="tars-brief-tag">TARS // ONBOARD BRIEFING</div>
+        <p id="tarsBriefText">Initializing telemetry…</p>
+      </div>
+
+      <div class="grid stats">
+        <div class="panel stat">
+          <label>MISSION COMPLETION</label>
+          <strong id="statProgress">0%</strong>
+          <small>ALL ASSIGNED OBJECTIVES</small>
+          <div class="progress-track" style="margin-top:12px"><div class="progress-fill" id="overallBar"></div></div>
+        </div>
+        <div class="panel stat">
+          <label>MISSIONS CLEARED</label>
+          <strong id="statDone" class="accent-green">0</strong>
+          <small id="statTotal">0 TOTAL OBJECTIVES</small>
+        </div>
+        <div class="panel stat">
+          <label>EXAMS LOCKED IN</label>
+          <strong id="statExams" class="accent-amber">0</strong>
+          <small>SCHEDULED MILESTONES</small>
+        </div>
+        <div class="panel stat">
+          <label>ACTIVE STREAK</label>
+          <strong id="statStreak" class="accent-warm">0</strong>
+          <small>CONSECUTIVE DAYS WITH A WIN</small>
+        </div>
+      </div>
+
+      <div class="grid main-grid">
+        <div class="panel">
+          <div class="section-head">
+            <h3>Today's Mission Brief</h3>
+            <span id="todayTaskCount">0 OBJECTIVES</span>
+          </div>
+          <div class="mission-list" id="todayMissions"></div>
+          <div class="divider"></div>
+          <div class="quick-actions-row">
+            <button class="btn primary" id="quickAddTask">+ NEW OBJECTIVE</button>
+            <button class="btn" id="quickGoCalendar">PLOT EXAMS</button>
+            <button class="btn" id="quickGoArchive">OPEN ARCHIVE</button>
+          </div>
+        </div>
+
+        <div class="side-stack">
+          <div class="panel side-card">
+            <h3>STUDY TIMER</h3>
+            <div class="timer-display" id="studyTimerDisplay">00:00:00</div>
+            <div class="form-grid" style="margin-top:10px">
+              <div class="field-wrap">
+                <label class="field">Subject</label>
+                <input class="input" id="timerSubject" placeholder="e.g. Signals &amp; Systems">
+              </div>
+              <div class="field-wrap">
+                <label class="field">Module / Topic</label>
+                <input class="input" id="timerTopic" placeholder="Optional topic">
+              </div>
+            </div>
+            <div class="timer-controls">
+              <button class="btn primary" id="timerStartBtn">START</button>
+              <button class="btn" id="timerPauseBtn" disabled>PAUSE</button>
+              <button class="btn" id="timerStopBtn" disabled>SAVE &amp; STOP</button>
+              <button class="btn ghost" id="timerResetBtn">RESET</button>
+            </div>
+            <p class="small muted" id="timerStatusLine" style="margin:8px 0 0">Timer idle. Elapsed time is timestamp-backed across reloads.</p>
+          </div>
+
+          <div class="panel side-card">
+            <h3>UPCOMING DEPLOYMENTS</h3>
+            <div id="upcomingExams"></div>
+          </div>
+
+          <div class="panel side-card">
+            <h3>MISSION SIGNAL</h3>
+            <div class="barline"><span>PREPARATION READINESS</span><b id="readinessText">0%</b></div>
+            <div class="progress-track"><div class="progress-fill" id="readinessBar"></div></div>
+            <p class="small muted" id="readinessHint">Complete your first objective to establish a signal.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-note">ENDURANCE TELEMETRY // STAY FOCUSED. TRUST YOUR TRAINING.</div>
+    </section>
+
+    <!-- 02 / CALENDAR -->
+    <section class="page" id="page-calendar">
+      <div class="hero">
+        <div>
+          <div class="kicker">// NAVIGATION &amp; MILESTONES</div>
+          <h2>Mission<br>Calendar.</h2>
+          <p>Plot examination dates, track task deadlines, and generate your preparation route.</p>
+        </div>
+      </div>
+
+      <div class="panel" style="padding:19px">
+        <div class="cal-header">
+          <button class="btn ghost" id="calPrevMonth" type="button">← PREV</button>
+          <h3 id="calMonthTitle">DECEMBER 2026</h3>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn ghost" id="calJumpDec" type="button">DEC 2026</button>
+            <button class="btn ghost" id="calNextMonth" type="button">NEXT →</button>
+          </div>
+        </div>
+        <div class="cal-legend">
+          <span><i class="dot exam"></i> Exam</span>
+          <span><i class="dot pending"></i> Pending</span>
+          <span><i class="dot done"></i> Completed</span>
+        </div>
+        <div class="cal-weekdays">
+          <span>SUN</span><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span>
+        </div>
+        <div class="date-grid-month" id="dateGrid"></div>
+
+        <div class="divider"></div>
+        <div class="form-grid">
+          <div class="field-wrap"><label class="field">Selected date</label><input class="input" id="examDateView" readonly placeholder="Choose a date above"></div>
+          <div class="field-wrap"><label class="field">Exam / subject name</label><input class="input" id="examName" placeholder="e.g. Linear Algebra &amp; Data Foundations"></div>
+          <div class="field-wrap"><label class="field">Branch / course (optional)</label><input class="input" id="examCourse" placeholder="e.g. B.Tech ECE"></div>
+          <div class="field-wrap"><label class="field">Exam time (optional)</label><input class="input" id="examTime" placeholder="e.g. 9:30 AM"></div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn primary" id="saveExam">SAVE DEPLOYMENT</button>
+          <button class="btn" id="generateProtocolBtn">AUTO-GENERATE STUDY ROUTE</button>
+        </div>
+
+        <div class="divider"></div>
+        <div class="grid two-col-split">
+          <div>
+            <h3 style="font:600 16px var(--display);letter-spacing:.1em;margin-top:0">CONFIRMED DEPLOYMENTS</h3>
+            <div id="examList"></div>
+          </div>
+          <div>
+            <h3 style="font:600 16px var(--display);letter-spacing:.1em;margin-top:0">ROUTE PARAMETERS</h3>
+            <div class="form-grid">
+              <div class="field-wrap"><label class="field">Prep start date</label><input type="date" class="input" id="prepStart"></div>
+              <div class="field-wrap"><label class="field">Daily hours</label><input type="number" min="1" max="16" class="input" id="dailyHours" value="6"></div>
+            </div>
+            <button class="btn" id="regenerate">RECALCULATE ROUTE</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 / MISSION ARCHIVE -->
+    <section class="page" id="page-archive">
+      <div class="hero">
+        <div>
+          <div class="kicker">// LOCAL STUDY VAULT &amp; PDF READER</div>
+          <h2>Mission<br>Archive.</h2>
+          <p>Store study documents locally in IndexedDB. Search, categorize, preview, and read PDFs with an independent reading timer.</p>
+        </div>
+      </div>
+
+      <div class="panel" style="padding:19px">
+        <div class="section-head" style="padding-top:0">
+          <h3>UPLOAD TO LOCAL VAULT</h3>
+          <span id="archiveCountLabel">0 FILES STORED</span>
+        </div>
+        <div class="form-grid">
+          <div class="field-wrap">
+            <label class="field">Select file (PDF, DOC/X, PPT/X, TXT, Image, Audio)</label>
+            <input type="file" class="input" id="archiveFileInput">
+          </div>
+          <div class="field-wrap">
+            <label class="field">Subject</label>
+            <input class="input" id="archiveSubject" placeholder="e.g. Mathematics">
+          </div>
+          <div class="field-wrap">
+            <label class="field">Module / Unit</label>
+            <input class="input" id="archiveModule" placeholder="e.g. Module 2">
+          </div>
+          <div class="field-wrap">
+            <label class="field">Tags (comma separated)</label>
+            <input class="input" id="archiveTags" placeholder="e.g. formula, revision">
+          </div>
+        </div>
+        <button class="btn primary" id="archiveUploadBtn" type="button">STORE IN LOCAL ARCHIVE</button>
+
+        <div class="divider"></div>
+        <div class="task-tools">
+          <input class="input" id="archiveSearch" placeholder="Search files, subjects, tags...">
+          <select id="archiveFilterType">
+            <option value="all">ALL FORMATS</option>
+            <option value="pdf">PDF</option>
+            <option value="image">IMAGES</option>
+            <option value="text">TEXT / NOTES</option>
+            <option value="audio">AUDIO</option>
+            <option value="other">OTHER</option>
+          </select>
+        </div>
+        <div id="archiveList"></div>
+      </div>
+
+      <!-- Integrated PDF Reader & Dedicated PDF Reading Timer -->
+      <div class="panel hide" id="pdfReaderPanel" style="padding:19px;margin-top:16px">
+        <div class="section-head" style="padding-top:0">
+          <h3 id="pdfReaderTitle">PDF READER</h3>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span class="pill" id="pdfReadingTimerBadge">PDF TIMER: 00:00</span>
+            <button class="btn ghost" id="pdfTimerToggle" type="button">PAUSE TIMER</button>
+            <button class="btn ghost" id="pdfFullscreenBtn" type="button">FULLSCREEN</button>
+            <button class="btn ghost" id="pdfCloseBtn" type="button">CLOSE</button>
+          </div>
+        </div>
+        <div class="pdf-toolbar">
+          <div style="display:flex;gap:8px;align-items:center">
+            <label class="small muted">Bookmark page</label>
+            <input type="number" min="1" class="input" id="pdfPageBookmark" style="width:90px" value="1">
+            <button class="btn" id="pdfSaveBookmarkBtn" type="button">SAVE POSITION</button>
+          </div>
+          <span class="small muted" id="pdfReaderMeta"></span>
+        </div>
+        <iframe id="pdfFrame" title="Mission Archive PDF Reader" class="pdf-frame"></iframe>
+      </div>
+    </section>
+
+    <!-- 04 / MISSION LOG -->
+    <section class="page" id="page-log">
+      <div class="hero">
+        <div>
+          <div class="kicker">// OBJECTIVES &amp; ACTIVITY TELEMETRY</div>
+          <h2>Mission<br>Log.</h2>
+          <p>Manage study objectives, review recorded study sessions, and inspect real subject-wise totals.</p>
+        </div>
+      </div>
+
+      <div class="panel" style="padding:18px">
+        <div class="task-tools">
+          <input class="input" id="taskSearch" placeholder="Search objectives...">
+          <select id="taskFilter">
+            <option value="all">ALL MISSIONS</option>
+            <option value="pending">PENDING</option>
+            <option value="done">COMPLETED</option>
+          </select>
+          <button class="btn primary" id="openAddTask">+ ADD OBJECTIVE</button>
+        </div>
+        <div id="allTasks"></div>
+      </div>
+
+      <div class="grid two-col-split" style="margin-top:16px">
+        <div class="panel" style="padding:18px">
+          <div class="section-head" style="padding-top:0">
+            <h3>STUDY SESSION HISTORY</h3>
+            <span id="sessionTotalsBadge">0 MIN TOTAL</span>
+          </div>
+          <div id="sessionHistoryList"></div>
+        </div>
+        <div class="panel" style="padding:18px">
+          <div class="section-head" style="padding-top:0">
+            <h3>SUBJECT BREAKDOWN</h3>
+            <span>RECORDED TIME</span>
+          </div>
+          <div id="subjectStatsList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 / MUSIC -->
+    <section class="page" id="page-music">
+      <div class="hero">
+        <div>
+          <div class="kicker">// ONBOARD AUDIO DECK</div>
+          <h2>Music &amp;<br>Acoustics.</h2>
+          <p>Play local audio files offline across all screens, or launch Spotify externally.</p>
+        </div>
+      </div>
+
+      <div class="grid main-grid">
+        <div class="panel" style="padding:20px">
+          <div class="music-deck">
+            <div class="vinyl-stage">
+              <div class="vinyl-disc" id="vinylDisc" aria-hidden="true">
+                <div class="vinyl-grooves"></div>
+                <div class="vinyl-label">
+                  <span>ENDURANCE</span>
+                  <small>AUDIO</small>
+                </div>
+                <div class="vinyl-spindle"></div>
+              </div>
+            </div>
+            <div class="music-controls-panel">
+              <div class="kicker">// NOW PLAYING</div>
+              <h3 id="trackTitle" style="margin:4px 0 6px;font:700 22px var(--display);letter-spacing:.04em">NO TRACK LOADED</h3>
+              <p class="small muted" id="trackMeta">Select local audio files from your device to build an offline queue.</p>
+
+              <div class="audio-seek-row">
+                <span class="mono-time" id="audioCurrentTime">00:00</span>
+                <input type="range" id="audioSeek" min="0" max="100" value="0" aria-label="Seek audio">
+                <span class="mono-time" id="audioDuration">00:00</span>
+              </div>
+
+              <div class="audio-btn-row">
+                <button class="btn" id="audioPrevBtn" type="button">⏮ PREV</button>
+                <button class="btn primary" id="audioPlayPauseBtn" type="button">▶ PLAY</button>
+                <button class="btn" id="audioNextBtn" type="button">NEXT ⏭</button>
+                <label class="small muted" style="display:flex;align-items:center;gap:6px;margin-left:auto">
+                  VOL <input type="range" id="audioVolume" min="0" max="1" step="0.05" value="0.8" style="width:80px">
+                </label>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+                <label class="btn" for="localAudioInput" style="cursor:pointer">+ ADD LOCAL AUDIO</label>
+                <input type="file" id="localAudioInput" accept="audio/*" multiple class="hide">
+              </div>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+          <h3 style="font:600 15px var(--display);letter-spacing:.1em;margin-top:0">OFFLINE QUEUE</h3>
+          <div id="audioQueueList"></div>
+        </div>
+
+        <div class="panel side-card">
+          <h3>EXTERNAL STREAMING // SPOTIFY</h3>
+          <p class="small muted">Launch Spotify in its desktop/mobile app or web player. PROJECT HAIL MARY never asks for or stores Spotify credentials.</p>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+            <a class="btn primary" href="spotify:" id="openSpotifyApp">OPEN SPOTIFY APP ↗</a>
+            <a class="btn" href="https://open.spotify.com" target="_blank" rel="noopener noreferrer">OPEN SPOTIFY WEB ↗</a>
+          </div>
+          <div class="divider"></div>
+          <p class="small muted">Local audio playback continues uninterrupted while you navigate between Mission Control, Calendar, Archive, and Mission Log.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 / SYSTEMS & SYNC -->
+    <section class="page" id="page-systems">
+      <div class="hero">
+        <div>
+          <div class="kicker">// SPACECRAFT SYSTEMS &amp; DATA VAULT</div>
+          <h2>Systems<br>&amp; Sync.</h2>
+          <p>Manage your local specialist profile, inspect IndexedDB storage, export/restore backups, and pair devices over local Wi-Fi.</p>
+        </div>
+      </div>
+
+      <div class="grid main-grid">
+        <div class="panel" style="padding:18px">
+          <h3 style="font:600 16px var(--display);letter-spacing:.12em;margin-top:0">SPECIALIST PROFILE</h3>
+          <div class="form-grid">
+            <div class="field-wrap"><label class="field">Callsign</label><input class="input" id="profileName" maxlength="16" autocomplete="nickname"></div>
+            <div class="field-wrap">
+              <label class="field">B.Tech branch</label>
+              <select id="profileBranch">
+                <option value="">Select branch</option>
+                <option>Computer Science &amp; Engineering</option>
+                <option>Electronics &amp; Communication Engineering</option>
+                <option>Information Science &amp; Engineering</option>
+                <option>Artificial Intelligence &amp; Machine Learning</option>
+                <option>Electrical &amp; Electronics Engineering</option>
+                <option>Mechanical Engineering</option>
+                <option>Civil Engineering</option>
+                <option>Other</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn" id="saveProfile">SAVE PROFILE</button>
+
+          <div class="divider"></div>
+          <h3 style="font:600 16px var(--display);letter-spacing:.12em">LOCAL BACKUP &amp; RESTORATION</h3>
+          <p class="small muted">Export a JSON backup of your profile, exams, objectives, and study sessions. Restoration requires confirmation and will not silently overwrite data.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" id="exportData">EXPORT MISSION DATA</button>
+            <button class="btn" id="importData">IMPORT BACKUP</button>
+            <input type="file" id="importFile" accept="application/json" class="hide">
+          </div>
+
+          <div class="divider"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn ghost" id="localLogoutBtn">SWITCH SPECIALIST (KEEP DATA)</button>
+            <button class="btn ghost" id="resetAll">RESET ALL LOCAL DATA</button>
+          </div>
+        </div>
+
+        <div class="panel side-card">
+          <h3>LOCAL STORAGE STATUS</h3>
+          <p class="small muted" id="storageStatus">IndexedDB storage initialising…</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button class="btn ghost" id="requestPersistBtn" type="button">REQUEST PERSISTENT STORAGE</button>
+          </div>
+          <div class="pill" style="margin-top:12px;display:inline-block" id="pwaStatusPill">OFFLINE-FIRST PWA · INDEXEDDB</div>
+
+          <div class="divider"></div>
+          <h3>LOCAL-NETWORK DEVICE SYNC</h3>
+          <p class="small muted">Direct laptop ↔ Android Wi-Fi sync without a cloud backend requires the native Windows/Android local server channel (Phase P5). Use JSON Export/Import above in browser mode.</p>
+          <div class="exam-row"><span>Sync channel</span><span class="accent-amber">BROWSER MODE</span></div>
+          <div class="exam-row"><span>Cloud telemetry</span><span class="accent-green">DISABLED (PRIVATE)</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== PERSISTENT TARS COMPANION DOCK ==================== -->
+  <button class="tars-dock" id="tarsDock" type="button" aria-label="Open TARS Tactical Console" aria-expanded="false">
+    <div class="tars-dock-model" id="tarsDockModel"></div>
+    <div class="tars-dock-meta">
+      <div class="tars-dock-head">
+        <strong>TARS</strong>
+        <span class="tars-state-dot" aria-hidden="true"></span>
+      </div>
+      <small id="tarsDockStatus">Standing by.</small>
+    </div>
+  </button>
+
+  <aside class="tars-drawer" id="tarsDrawer" aria-label="TARS Tactical Interface" aria-hidden="true">
+    <div class="tars-drawer-head">
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="tars-state-dot" aria-hidden="true"></span>
+        <div>
+          <strong>TARS // ONBOARD AI</strong>
+          <small id="tarsScreenTag">MISSION CONTROL</small>
+        </div>
+      </div>
+      <button class="btn ghost" id="tarsCloseBtn" type="button">CLOSE</button>
+    </div>
+
+    <div class="tars-drawer-stage">
+      <div class="tars-drawer-model" id="tarsDrawerModel"></div>
+      <div class="tars-sliders">
+        <label>
+          <span>HUMOUR <b id="tarsHumourVal">65%</b></span>
+          <input type="range" id="tarsHumourSlider" min="0" max="100" step="5" value="65">
+        </label>
+        <label>
+          <span>HONESTY <b id="tarsHonestyVal">90%</b></span>
+          <input type="range" id="tarsHonestySlider" min="0" max="100" step="5" value="90">
+        </label>
+      </div>
+    </div>
+
+    <div class="chat" id="chat"></div>
+
+    <div class="tars-quick-row">
+      <button class="btn ghost quick" data-q="What should I focus on today?">TODAY'S FOCUS</button>
+      <button class="btn ghost quick" data-q="How is my preparation going?">READINESS</button>
+      <button class="btn ghost quick" data-q="Help me recover unfinished missions.">RECOVERY</button>
+    </div>
+
+    <div class="chat-compose">
+      <input class="input" id="chatInput" placeholder="Query TARS...">
+      <button class="btn primary" id="sendChat" type="button">SEND</button>
+      <button class="btn" id="voiceCommand" type="button" aria-pressed="false" title="Voice command">🎙</button>
+    </div>
+    <small class="muted" id="voiceStatus" style="display:block;margin-top:6px;font-family:var(--mono);font-size:10px">VOICE STANDBY</small>
+  </aside>
+</div>
+
+<!-- ==================== FIRST-TIME PILOT IDENTIFICATION ==================== -->
+<div id="onboardOverlay" style="display:none;position:fixed;inset:0;z-index:25;background:#050608;overflow:auto">
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brandmark" aria-hidden="true"><span></span></div>
+        <div>
+          <strong>PROJECT HAIL MARY</strong>
+          <small>MISSION CONTROL / PILOT REGISTRATION</small>
+        </div>
+      </div>
+      <span class="status">SYSTEM ONLINE</span>
+    </header>
+    <div class="onboard">
+      <div class="kicker">// IDENTIFICATION REQUIRED — STEP 01</div>
+      <div class="panel onboard-card">
+        <div class="eyebrow">WELCOME TO THE ENDURANCE</div>
+        <h2>Identify<br>yourself, pilot.</h2>
+        <p class="small muted" style="max-width:520px">Your profile is stored strictly on this device in IndexedDB. No cloud account is required.</p>
+        <div class="form-grid" style="margin-top:22px">
+          <div class="field-wrap">
+            <label class="field">Callsign *</label>
+            <input class="input" id="obName" placeholder="e.g. NOVA_07" maxlength="16" minlength="3" autocomplete="nickname" spellcheck="false">
+            <small class="muted small">3–16 characters · letters, numbers, _ or - · must start with a letter.</small>
+          </div>
+          <div class="field-wrap">
+            <label class="field">B.Tech branch *</label>
+            <select id="obBranch">
+              <option value="">Select your branch</option>
+              <option>Computer Science &amp; Engineering</option>
+              <option>Electronics &amp; Communication Engineering</option>
+              <option>Information Science &amp; Engineering</option>
+              <option>Artificial Intelligence &amp; Machine Learning</option>
+              <option>Electrical &amp; Electronics Engineering</option>
+              <option>Mechanical Engineering</option>
+              <option>Civil Engineering</option>
+              <option>Other</option>
+            </select>
+          </div>
+        </div>
+        <p id="profileError" class="small" style="color:var(--red);display:none;margin-top:8px"></p>
+        <div class="onboard-actions onboard-actions-end">
+          <button class="btn primary" id="obContinue" type="button">INITIALISE PROFILE ↗</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== ONE-TIME TARS INTRODUCTION OVERLAY ==================== -->
+<div id="tarsIntroOverlay" style="display:none;position:fixed;inset:0;z-index:26;background:rgba(5,6,8,0.96);overflow:auto">
+  <div class="shell">
+    <div class="tars-intro-card panel">
+      <div class="tars-intro-visual" id="tarsIntroModel"></div>
+      <div class="tars-intro-copy">
+        <div class="kicker">// ONBOARD CREW BRIEFING — ONE-TIME INITIALISATION</div>
+        <h2>I am TARS.</h2>
+        <p>I am your onboard mission-control unit. I track your examination milestones, daily study objectives, archive materials, and session telemetry locally on this device.</p>
+        <ul class="tars-intro-list">
+          <li><b>Mission Control:</b> Daily priorities, countdowns, and your timestamp-backed study timer.</li>
+          <li><b>Calendar &amp; Mission Log:</b> Plot exam dates, schedule study routes, and track completion.</li>
+          <li><b>Mission Archive &amp; Music:</b> Store PDFs/notes offline with a dedicated reading timer, and play local audio across screens.</li>
+          <li><b>Persistent Presence:</b> I remain docked in the corner across all six stations. Click me anytime for a briefing or to adjust my humour setting.</li>
+        </ul>
+        <button class="btn primary" id="tarsIntroAckBtn" type="button">ENTER MISSION CONTROL ↗</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== ADD OBJECTIVE MODAL ==================== -->
+<div class="modal-back" id="taskModal">
+  <div class="modal">
+    <h3>ADD MISSION OBJECTIVE</h3>
+    <div class="field-wrap"><label class="field">Objective</label><input class="input" id="newTaskTitle" placeholder="e.g. Solve 15 eigenvalue problems"></div>
+    <div class="form-grid">
+      <div class="field-wrap"><label class="field">Subject</label><input class="input" id="newTaskSubject" placeholder="Subject / general"></div>
+      <div class="field-wrap"><label class="field">Due date</label><input type="date" class="input" id="newTaskDate"></div>
+      <div class="field-wrap"><label class="field">Stage</label><select id="newTaskStage"><option>Exploration</option><option>Systems Testing</option><option>Final Countdown</option><option>Deployment</option><option>Custom</option></select></div>
+      <div class="field-wrap"><label class="field">Estimated minutes</label><input type="number" class="input" id="newTaskMins" value="45" min="5"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="cancelTask">CANCEL</button>
+      <button class="btn primary" id="saveTask">ADD OBJECTIVE</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,1608 @@
+import './styles/fonts.css';
+import './styles/main.css';
+
+import {
+  clearAllMissionData,
+  defaultState,
+  loadMissionState,
+  migrateLegacyLocalStorage,
+  openDatabase,
+  saveMissionState,
+  STORES,
+} from './storage/db';
+import { loadPreferences, savePreferences } from './storage/preferences';
+import { formatBytes, getStorageQuotaInfo, requestPersistentStorage } from './storage/quota';
+import { registerServiceWorker } from './pwa/registerSw';
+import { prefersReducedMotion, runParticleBurstSequence } from './features/particleSequence';
+import { mountGargantuaIntro, type GargantuaController } from './features/gargantuaIntro';
+import { mountSpacecraftBg, type SpacecraftBgController } from './features/spacecraftBg';
+import {
+  answerTarsQuery,
+  buildReturningBriefing,
+  buildScreenStatus,
+  mountTarsAnimator,
+  renderTarsSvg,
+  type ScreenId,
+  type TarsController,
+} from './features/tars';
+import type { ArchiveFileMeta, Exam, MissionState, MissionTask, StudySession } from './types/mission';
+import {
+  formatDisplayDate,
+  pad2,
+  parseIsoDate,
+  toIsoDate,
+} from './utils/dates';
+import { $, showToast } from './utils/dom';
+import { escHtml, validCallsign } from './utils/validation';
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0: SpeechRecognitionAlternativeLike;
+}
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+declare global {
+  interface Window {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  }
+}
+
+interface PersistedTimerState {
+  running: boolean;
+  startedAtMs: number | null;
+  accumulatedMs: number;
+  subject: string;
+  topic: string;
+}
+
+const TIMER_KEY = 'hail-mary-study-timer-v1';
+const PDF_POS_KEY = 'hail-mary-pdf-positions-v1';
+
+interface LocalAudioTrack {
+  id: string;
+  name: string;
+  url: string;
+}
+
+async function idbGetAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).getAll();
+    req.onsuccess = () => resolve((req.result as T[]) ?? []);
+    req.onerror = () => reject(req.error ?? new Error(`Failed reading ${storeName}`));
+  });
+}
+
+async function idbPut<T>(db: IDBDatabase, storeName: string, value: T): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).put(value);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error(`Failed writing ${storeName}`));
+  });
+}
+
+async function idbGet<T>(db: IDBDatabase, storeName: string, key: string): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).get(key);
+    req.onsuccess = () => resolve(req.result as T | undefined);
+    req.onerror = () => reject(req.error ?? new Error(`Failed reading key from ${storeName}`));
+  });
+}
+
+async function idbDelete(db: IDBDatabase, storeName: string, key: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error(`Failed deleting from ${storeName}`));
+  });
+}
+
+function formatHms(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const hh = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  const ss = s % 60;
+  return `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
+}
+
+function formatMmSs(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const mm = Math.floor(s / 60);
+  const ss = s % 60;
+  return `${pad2(mm)}:${pad2(ss)}`;
+}
+
+async function bootstrap(): Promise<void> {
+  const now = new Date();
+  const reduced = prefersReducedMotion();
+  let db: IDBDatabase | null = null;
+  let state: MissionState = defaultState();
+  let sessions: StudySession[] = [];
+  let archiveFiles: ArchiveFileMeta[] = [];
+  let selectedDate = '';
+  let calYear = 2026;
+  let calMonth = 11; // 0-indexed: 11 = December 2026
+  let currentScreen: ScreenId = 'control';
+  const prefs = loadPreferences();
+
+  let gargantuaCtrl: GargantuaController | null = null;
+  let spacecraftCtrl: SpacecraftBgController | null = null;
+  let tarsDockCtrl: TarsController | null = null;
+  let tarsDrawerCtrl: TarsController | null = null;
+  let tarsIntroCtrl: TarsController | null = null;
+
+  // Service Worker for offline-first asset caching
+  const swStatus = await registerServiceWorker();
+  const offlineStatusEl = $('offlineStatus');
+  if (offlineStatusEl) {
+    const updateNetLabel = () => {
+      const online = navigator.onLine;
+      offlineStatusEl.textContent = online
+        ? swStatus.registered
+          ? 'SYSTEM ONLINE · OFFLINE READY'
+          : 'SYSTEM ONLINE'
+        : 'OFFLINE MODE · LOCAL VAULT';
+    };
+    updateNetLabel();
+    window.addEventListener('online', updateNetLabel);
+    window.addEventListener('offline', updateNetLabel);
+  }
+
+  // Open IndexedDB & migrate legacy localStorage if present
+  try {
+    db = await openDatabase();
+    const migration = await migrateLegacyLocalStorage(db);
+    state = await loadMissionState(db);
+    sessions = await idbGetAll<StudySession>(db, STORES.SESSIONS);
+    archiveFiles = await idbGetAll<ArchiveFileMeta>(db, STORES.ARCHIVE_META);
+    if (migration.migrated) {
+      showToast(
+        `Migrated ${migration.tasksMigrated} missions and ${migration.examsMigrated} exams to IndexedDB.`
+      );
+    }
+  } catch (err) {
+    console.error('IndexedDB initialisation failed:', err);
+    showToast('Storage warning: IndexedDB unavailable in this browser context.');
+  }
+
+  async function save(): Promise<void> {
+    if (db) {
+      try {
+        await saveMissionState(db, state);
+      } catch (err) {
+        console.error('Failed to save to IndexedDB:', err);
+        showToast('Failed to save mission data to local storage.');
+      }
+    }
+    renderAll();
+  }
+
+  async function refreshStorageTelemetry(): Promise<void> {
+    const statusEl = $('storageStatus');
+    if (!statusEl) return;
+    const quota = await getStorageQuotaInfo();
+    if (!quota.supported) {
+      statusEl.textContent = 'IndexedDB active. Browser storage quota API is unavailable.';
+      return;
+    }
+    const persistLabel =
+      quota.persisted === true
+        ? 'Persistent storage granted'
+        : quota.persisted === false
+          ? 'Best-effort storage (browser may evict if disk is low)'
+          : 'Persistence status unknown';
+    statusEl.textContent = `IndexedDB active · ${formatBytes(quota.usageBytes)} used of ${formatBytes(
+      quota.quotaBytes
+    )} (${quota.percentUsed}%). ${persistLabel}.`;
+  }
+
+  // ==================== GARGANTUA INTRO (PLAYS EVERY LAUNCH) ====================
+  function typeMissionTitle(): void {
+    const target = $('typewriterTitle');
+    if (!target || target.dataset.typed) return;
+    target.dataset.typed = '1';
+    const lines = ['PROJECT', 'HAIL MARY'];
+    const full = lines.join('\n');
+    let i = 0;
+
+    if (reduced) {
+      target.innerHTML = 'PROJECT<br>HAIL MARY';
+      document.querySelector('.type-cursor')?.classList.add('done');
+      return;
+    }
+
+    const tick = () => {
+      i += 1;
+      target.innerHTML = full.slice(0, i).replace(/\n/g, '<br>');
+      if (i < full.length) {
+        window.setTimeout(tick, full[i - 1] === '\n' ? 220 : 65);
+      } else {
+        document.querySelector('.type-cursor')?.classList.add('done');
+      }
+    };
+    window.setTimeout(tick, 180);
+  }
+
+  function updateDDay(): void {
+    const clock = $('dDayClock');
+    if (!clock) return;
+    const target = new Date('2026-12-22T09:30:00+05:30').getTime();
+    const diff = target - Date.now();
+    if (diff <= 0) {
+      clock.textContent = 'DEPLOYMENT ACTIVE';
+      return;
+    }
+    const d = Math.floor(diff / 86400000);
+    const h = Math.floor((diff % 86400000) / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    clock.textContent = `T-${pad2(d)}D : ${pad2(h)}H : ${pad2(m)}M : ${pad2(s)}S`;
+  }
+
+  function startGargantuaIntro(): void {
+    const introEl = $('intro');
+    const canvas = $('gargantuaCanvas') as HTMLCanvasElement | null;
+    if (!introEl || !canvas) return;
+
+    updateDDay();
+    window.setInterval(updateDDay, 1000);
+
+    gargantuaCtrl = mountGargantuaIntro(canvas, reduced, () => {
+      introEl.classList.remove('sequence-running');
+      introEl.classList.add('intro-settled');
+      typeMissionTitle();
+    });
+  }
+
+  function enterSpacecraft(): void {
+    $('intro')?.classList.add('intro-hidden');
+    gargantuaCtrl?.destroy();
+    gargantuaCtrl = null;
+
+    const appEl = $('app');
+    if (appEl) appEl.style.display = 'block';
+
+    // Mount shared spacecraft background once
+    const bgCanvas = $('spacecraftCanvas') as HTMLCanvasElement | null;
+    if (bgCanvas && !spacecraftCtrl) {
+      spacecraftCtrl = mountSpacecraftBg(bgCanvas, reduced);
+    }
+
+    // Mount persistent TARS dock & drawer models (never shown on intro)
+    initTarsModels();
+
+    if (!state.profile) {
+      showOnboard();
+    } else if (!state.tarsIntroCompleted) {
+      showTarsOneTimeIntro();
+    } else {
+      updateHeader();
+      renderAll();
+      deliverTarsReturningGreeting();
+    }
+  }
+
+  let launching = false;
+  function launchMission(): void {
+    if (launching) return;
+    launching = true;
+    const btn = $('enterBtn');
+    const iris = $('irisClose');
+    btn?.setAttribute('disabled', 'true');
+
+    if (reduced) {
+      enterSpacecraft();
+      return;
+    }
+
+    const particleCanvas = $('launchParticles') as HTMLCanvasElement | null;
+    iris?.classList.add('active');
+    if (particleCanvas) {
+      runParticleBurstSequence({
+        canvas: particleCanvas,
+        particleCount: 420,
+        durationMs: 1050,
+        onComplete: enterSpacecraft,
+      });
+    } else {
+      window.setTimeout(() => {
+        enterSpacecraft();
+      }, 950);
+    }
+  }
+
+  $('enterBtn')?.addEventListener('click', launchMission);
+
+  // ==================== ONBOARDING & ONE-TIME TARS INTRO ====================
+  function showOnboard(): void {
+    const overlay = $('onboardOverlay');
+    if (overlay) overlay.style.display = 'block';
+    const nameInput = $('obName') as HTMLInputElement | null;
+    if (nameInput) nameInput.focus();
+  }
+
+  function showTarsOneTimeIntro(): void {
+    const overlay = $('tarsIntroOverlay');
+    if (!overlay) return;
+    overlay.style.display = 'block';
+    const host = $('tarsIntroModel');
+    if (host) {
+      host.innerHTML = renderTarsSvg('intro');
+      tarsIntroCtrl?.destroy();
+      tarsIntroCtrl = mountTarsAnimator(host, reduced);
+      tarsIntroCtrl.setPosture('briefing');
+    }
+  }
+
+  $('tarsIntroAckBtn')?.addEventListener('click', async () => {
+    const overlay = $('tarsIntroOverlay');
+    if (overlay) overlay.style.display = 'none';
+    tarsIntroCtrl?.destroy();
+    tarsIntroCtrl = null;
+    state.tarsIntroCompleted = true;
+    await save();
+    updateHeader();
+    tarsDockCtrl?.setPosture('walking', 2400);
+    addChat(
+      `Online and calibrated, ${state.profile?.name ?? 'Specialist'}. I am docked in the lower-right bay whenever you need a briefing.`,
+      'bot'
+    );
+  });
+
+  $('obContinue')?.addEventListener('click', async () => {
+    const nameEl = $('obName') as HTMLInputElement | null;
+    const branchEl = $('obBranch') as HTMLSelectElement | null;
+    const err = $('profileError');
+    const name = (nameEl?.value || '').trim();
+    const branch = branchEl?.value || '';
+
+    if (!validCallsign(name)) {
+      if (err) {
+        err.textContent =
+          'Enter a valid callsign: 3–16 characters, starting with a letter (letters, numbers, _ or -).';
+        err.style.display = 'block';
+      }
+      return;
+    }
+    if (!branch) {
+      if (err) {
+        err.textContent = 'Select your academic branch before proceeding.';
+        err.style.display = 'block';
+      }
+      return;
+    }
+    if (err) err.style.display = 'none';
+
+    state.profile = { name, branch, updatedAt: new Date().toISOString() };
+    const overlay = $('onboardOverlay');
+    if (overlay) overlay.style.display = 'none';
+    await save();
+
+    if (!state.tarsIntroCompleted) {
+      showTarsOneTimeIntro();
+    } else {
+      updateHeader();
+      deliverTarsReturningGreeting();
+    }
+  });
+
+  // ==================== TARS PERSISTENT COMPANION ====================
+  function initTarsModels(): void {
+    const dockHost = $('tarsDockModel');
+    if (dockHost && !dockHost.dataset.ready) {
+      dockHost.dataset.ready = '1';
+      dockHost.innerHTML = renderTarsSvg('dock');
+      tarsDockCtrl = mountTarsAnimator(dockHost, reduced);
+    }
+    const drawerHost = $('tarsDrawerModel');
+    if (drawerHost && !drawerHost.dataset.ready) {
+      drawerHost.dataset.ready = '1';
+      drawerHost.innerHTML = renderTarsSvg('drawer');
+      tarsDrawerCtrl = mountTarsAnimator(drawerHost, reduced);
+    }
+  }
+
+  function updateTarsScreenContext(): void {
+    const statusText = buildScreenStatus(currentScreen, state, new Date());
+    const dockStatus = $('tarsDockStatus');
+    if (dockStatus) dockStatus.textContent = statusText;
+
+    const tag = $('tarsScreenTag');
+    const labels: Record<ScreenId, string> = {
+      control: '01 / MISSION CONTROL',
+      calendar: '02 / CALENDAR',
+      archive: '03 / MISSION ARCHIVE',
+      log: '04 / MISSION LOG',
+      music: '05 / MUSIC',
+      systems: '06 / SYSTEMS & SYNC',
+    };
+    if (tag) tag.textContent = labels[currentScreen];
+
+    const bannerText = $('tarsBriefText');
+    if (bannerText) {
+      bannerText.textContent = state.profile ? buildReturningBriefing(state, new Date()) : statusText;
+    }
+  }
+
+  function deliverTarsReturningGreeting(): void {
+    const msg = buildReturningBriefing(state, new Date());
+    tarsDockCtrl?.setPosture('briefing', 2600);
+    if (state.chat.length === 0) {
+      addChat(msg, 'bot');
+    } else {
+      const dockStatus = $('tarsDockStatus');
+      if (dockStatus) dockStatus.textContent = msg;
+    }
+  }
+
+  function toggleTarsDrawer(force?: boolean): void {
+    const drawer = $('tarsDrawer');
+    const dock = $('tarsDock');
+    if (!drawer || !dock) return;
+    const isOpen = force !== undefined ? force : !drawer.classList.contains('open');
+    drawer.classList.toggle('open', isOpen);
+    drawer.setAttribute('aria-hidden', String(!isOpen));
+    dock.setAttribute('aria-expanded', String(isOpen));
+    tarsDockCtrl?.setPosture(isOpen ? 'transform' : 'idle', 1200);
+    tarsDrawerCtrl?.setPosture(isOpen ? 'briefing' : 'idle', 1500);
+  }
+
+  $('tarsDock')?.addEventListener('click', () => toggleTarsDrawer());
+  $('tarsCloseBtn')?.addEventListener('click', () => toggleTarsDrawer(false));
+
+  const humourSlider = $('tarsHumourSlider') as HTMLInputElement | null;
+  const honestySlider = $('tarsHonestySlider') as HTMLInputElement | null;
+  humourSlider?.addEventListener('input', () => {
+    const val = Number(humourSlider.value);
+    state.tarsHumour = val;
+    const lbl = $('tarsHumourVal');
+    if (lbl) lbl.textContent = `${val}%`;
+  });
+  humourSlider?.addEventListener('change', () => void save());
+
+  honestySlider?.addEventListener('input', () => {
+    const val = Number(honestySlider.value);
+    state.tarsHonesty = val;
+    const lbl = $('tarsHonestyVal');
+    if (lbl) lbl.textContent = `${val}%`;
+  });
+  honestySlider?.addEventListener('change', () => void save());
+
+  function addChat(text: string, who: 'bot' | 'user' = 'bot'): void {
+    const box = $('chat');
+    if (!box) return;
+    const div = document.createElement('div');
+    div.className = `bubble${who === 'user' ? ' user' : ''}`;
+    div.textContent = text;
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function handleTarsQuery(q: string): void {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    addChat(trimmed, 'user');
+    tarsDockCtrl?.setPosture('speaking', 1600);
+    tarsDrawerCtrl?.setPosture('speaking', 1600);
+
+    const reply = answerTarsQuery(trimmed, state, new Date());
+    window.setTimeout(() => {
+      addChat(reply, 'bot');
+    }, 220);
+  }
+
+  $('sendChat')?.addEventListener('click', () => {
+    const inp = $('chatInput') as HTMLInputElement | null;
+    if (!inp) return;
+    handleTarsQuery(inp.value);
+    inp.value = '';
+  });
+
+  $('chatInput')?.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      const inp = $('chatInput') as HTMLInputElement | null;
+      if (!inp) return;
+      handleTarsQuery(inp.value);
+      inp.value = '';
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.quick').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      handleTarsQuery(btn.dataset.q || btn.textContent || '');
+    });
+  });
+
+  // Voice commands for TARS
+  const SpeechCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognizer: SpeechRecognitionLike | null = null;
+  let listening = false;
+  const voiceBtn = $('voiceCommand');
+  const voiceStatus = $('voiceStatus');
+
+  voiceBtn?.addEventListener('click', () => {
+    if (!SpeechCtor) {
+      if (voiceStatus) voiceStatus.textContent = 'VOICE UNAVAILABLE IN THIS BROWSER';
+      showToast('Speech recognition is not supported in this browser.');
+      return;
+    }
+    if (listening && recognizer) {
+      recognizer.stop();
+      return;
+    }
+    recognizer = new SpeechCtor();
+    recognizer.lang = 'en-IN';
+    recognizer.continuous = false;
+    recognizer.interimResults = false;
+    recognizer.onstart = () => {
+      listening = true;
+      voiceBtn.setAttribute('aria-pressed', 'true');
+      if (voiceStatus) voiceStatus.textContent = 'LISTENING…';
+    };
+    recognizer.onresult = (e) => {
+      const text = e.results[e.resultIndex]?.[0]?.transcript || '';
+      if (text) {
+        const lower = text.toLowerCase();
+        if (lower.includes('calendar')) showPage('calendar');
+        else if (lower.includes('archive')) showPage('archive');
+        else if (lower.includes('log')) showPage('log');
+        else if (lower.includes('music')) showPage('music');
+        else if (lower.includes('system')) showPage('systems');
+        else if (lower.includes('control') || lower.includes('home')) showPage('control');
+        handleTarsQuery(text);
+      }
+    };
+    recognizer.onerror = (e) => {
+      if (voiceStatus) voiceStatus.textContent = `VOICE ERROR: ${e.error.toUpperCase()}`;
+    };
+    recognizer.onend = () => {
+      listening = false;
+      voiceBtn.setAttribute('aria-pressed', 'false');
+      if (voiceStatus) voiceStatus.textContent = 'VOICE STANDBY';
+    };
+    recognizer.start();
+  });
+
+  // ==================== HEADER & NAVIGATION (6 SCREENS) ====================
+  function updateHeader(): void {
+    const chip = $('userChip');
+    if (chip) {
+      chip.textContent = state.profile
+        ? `${state.profile.name.toUpperCase()} · ${state.profile.branch.split(' ')[0].toUpperCase()}`
+        : 'UNIDENTIFIED SPECIALIST';
+    }
+    const pName = $('profileName') as HTMLInputElement | null;
+    const pBranch = $('profileBranch') as HTMLSelectElement | null;
+    if (pName && state.profile) pName.value = state.profile.name;
+    if (pBranch && state.profile) pBranch.value = state.profile.branch;
+
+    if (humourSlider) {
+      const h = state.tarsHumour ?? 65;
+      humourSlider.value = String(h);
+      const hv = $('tarsHumourVal');
+      if (hv) hv.textContent = `${h}%`;
+    }
+    if (honestySlider) {
+      const ho = state.tarsHonesty ?? 90;
+      honestySlider.value = String(ho);
+      const hov = $('tarsHonestyVal');
+      if (hov) hov.textContent = `${ho}%`;
+    }
+  }
+
+  function showPage(name: ScreenId): void {
+    currentScreen = name;
+    document.querySelectorAll('.nav button').forEach((b) => {
+      b.classList.toggle('active', (b as HTMLElement).dataset.page === name);
+    });
+    document.querySelectorAll('.page').forEach((p) => {
+      p.classList.toggle('active', p.id === `page-${name}`);
+    });
+    savePreferences({ ...prefs, lastActivePage: name });
+    tarsDockCtrl?.setPosture('walking', 1100);
+    updateTarsScreenContext();
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('.nav button').forEach((b) => {
+    b.addEventListener('click', () => {
+      const page = b.dataset.page as ScreenId | undefined;
+      if (page) showPage(page);
+    });
+  });
+
+  $('quickAddTask')?.addEventListener('click', openTaskModal);
+  $('quickGoCalendar')?.addEventListener('click', () => showPage('calendar'));
+  $('quickGoArchive')?.addEventListener('click', () => showPage('archive'));
+
+  // ==================== STUDY TIMER (TIMESTAMP-BACKED) ====================
+  let timerState: PersistedTimerState = (() => {
+    try {
+      const raw = localStorage.getItem(TIMER_KEY);
+      if (raw) return JSON.parse(raw) as PersistedTimerState;
+    } catch {
+      // ignore
+    }
+    return { running: false, startedAtMs: null, accumulatedMs: 0, subject: '', topic: '' };
+  })();
+
+  function persistTimer(): void {
+    try {
+      localStorage.setItem(TIMER_KEY, JSON.stringify(timerState));
+    } catch {
+      // ignore
+    }
+  }
+
+  function getTimerElapsedMs(): number {
+    if (timerState.running && timerState.startedAtMs !== null) {
+      return timerState.accumulatedMs + Math.max(0, Date.now() - timerState.startedAtMs);
+    }
+    return timerState.accumulatedMs;
+  }
+
+  function renderTimerUi(): void {
+    const disp = $('studyTimerDisplay');
+    const startBtn = $('timerStartBtn') as HTMLButtonElement | null;
+    const pauseBtn = $('timerPauseBtn') as HTMLButtonElement | null;
+    const stopBtn = $('timerStopBtn') as HTMLButtonElement | null;
+    const statusLine = $('timerStatusLine');
+    const subjInp = $('timerSubject') as HTMLInputElement | null;
+    const topicInp = $('timerTopic') as HTMLInputElement | null;
+
+    const elapsedMs = getTimerElapsedMs();
+    if (disp) disp.textContent = formatHms(elapsedMs / 1000);
+    if (subjInp && !subjInp.value && timerState.subject) subjInp.value = timerState.subject;
+    if (topicInp && !topicInp.value && timerState.topic) topicInp.value = timerState.topic;
+
+    if (startBtn) {
+      startBtn.disabled = timerState.running;
+      startBtn.textContent = elapsedMs > 0 && !timerState.running ? 'RESUME' : 'START';
+    }
+    if (pauseBtn) pauseBtn.disabled = !timerState.running;
+    if (stopBtn) stopBtn.disabled = elapsedMs < 1000;
+    if (statusLine) {
+      statusLine.textContent = timerState.running
+        ? `Active study operation${timerState.subject ? ` (${timerState.subject})` : ''}.`
+        : elapsedMs > 0
+          ? 'Timer paused. Paused time does not count.'
+          : 'Timer idle. Elapsed time is timestamp-backed across reloads.';
+    }
+  }
+
+  window.setInterval(renderTimerUi, 500);
+
+  $('timerStartBtn')?.addEventListener('click', () => {
+    const subjInp = $('timerSubject') as HTMLInputElement | null;
+    const topicInp = $('timerTopic') as HTMLInputElement | null;
+    timerState.subject = subjInp?.value.trim() || 'General';
+    timerState.topic = topicInp?.value.trim() || '';
+    timerState.running = true;
+    timerState.startedAtMs = Date.now();
+    persistTimer();
+    renderTimerUi();
+  });
+
+  $('timerPauseBtn')?.addEventListener('click', () => {
+    if (!timerState.running) return;
+    timerState.accumulatedMs = getTimerElapsedMs();
+    timerState.running = false;
+    timerState.startedAtMs = null;
+    persistTimer();
+    renderTimerUi();
+  });
+
+  $('timerResetBtn')?.addEventListener('click', () => {
+    timerState = { running: false, startedAtMs: null, accumulatedMs: 0, subject: '', topic: '' };
+    persistTimer();
+    renderTimerUi();
+  });
+
+  $('timerStopBtn')?.addEventListener('click', async () => {
+    const totalMs = getTimerElapsedMs();
+    if (totalMs < 1000) return;
+    const mins = Math.max(1, Math.round(totalMs / 60000));
+    const endIso = new Date().toISOString();
+    const startIso = new Date(Date.now() - totalMs).toISOString();
+    const session: StudySession = {
+      id: `sess-${Date.now()}`,
+      date: toIsoDate(new Date()),
+      subject: timerState.subject || 'General',
+      mins,
+      startedAt: startIso,
+      endedAt: endIso,
+      notes: timerState.topic || undefined,
+    };
+    sessions.unshift(session);
+    if (db) {
+      await idbPut(db, STORES.SESSIONS, session);
+    }
+    timerState = { running: false, startedAtMs: null, accumulatedMs: 0, subject: '', topic: '' };
+    persistTimer();
+    renderTimerUi();
+    renderMissionLogTelemetry();
+    showToast(`Recorded ${mins} min study session for ${session.subject}.`);
+  });
+
+  // ==================== MONTHLY CALENDAR & EXAMS ====================
+  function renderCalendar(): void {
+    const titleEl = $('calMonthTitle');
+    const grid = $('dateGrid');
+    if (!grid) return;
+
+    const firstDay = new Date(calYear, calMonth, 1);
+    const monthName = firstDay.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
+    if (titleEl) titleEl.textContent = monthName;
+
+    const startWeekday = firstDay.getDay();
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const cells: string[] = [];
+
+    for (let i = 0; i < startWeekday; i++) {
+      cells.push('<div class="cal-cell outside" aria-hidden="true"></div>');
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${calYear}-${pad2(calMonth + 1)}-${pad2(d)}`;
+      const exam = state.exams.find((e) => e.date === iso);
+      const dayTasks = state.tasks.filter((t) => t.date === iso);
+      const hasPending = dayTasks.some((t) => !t.done);
+      const hasDone = dayTasks.some((t) => t.done);
+      const isSelected = selectedDate === iso;
+
+      const dots: string[] = [];
+      if (exam) dots.push('<i style="background:var(--red)" title="Exam"></i>');
+      if (hasPending) dots.push('<i style="background:var(--amber)" title="Pending"></i>');
+      if (hasDone) dots.push('<i style="background:var(--green)" title="Done"></i>');
+
+      cells.push(
+        `<button type="button" class="cal-cell${isSelected ? ' selected' : ''}${
+          exam ? ' has-exam' : ''
+        }" data-date="${iso}">
+          <span class="cal-day-num">${d}</span>
+          <div class="cal-dots">${dots.join('')}</div>
+        </button>`
+      );
+    }
+
+    grid.innerHTML = cells.join('');
+    grid.querySelectorAll<HTMLButtonElement>('.cal-cell[data-date]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedDate = btn.dataset.date || '';
+        const dateView = $('examDateView') as HTMLInputElement | null;
+        const nameInput = $('examName') as HTMLInputElement | null;
+        const courseInput = $('examCourse') as HTMLInputElement | null;
+        const timeInput = $('examTime') as HTMLInputElement | null;
+        const existing = state.exams.find((e) => e.date === selectedDate);
+        if (dateView) dateView.value = selectedDate ? formatDisplayDate(selectedDate) : '';
+        if (nameInput) nameInput.value = existing ? existing.name : '';
+        if (courseInput) courseInput.value = existing ? existing.course : '';
+        if (timeInput) timeInput.value = existing ? existing.time : '';
+        renderCalendar();
+      });
+    });
+
+    const examList = $('examList');
+    if (examList) {
+      const sorted = [...state.exams].sort((a, b) => a.date.localeCompare(b.date));
+      examList.innerHTML = sorted.length
+        ? sorted
+            .map(
+              (e) =>
+                `<div class="exam-row">
+                  <div><b>${escHtml(formatDisplayDate(e.date))}</b> · ${escHtml(e.name)} ${
+                    e.time ? `<span class="muted">(${escHtml(e.time)})</span>` : ''
+                  }</div>
+                  <button class="btn ghost" data-del-exam="${escHtml(e.date)}" type="button">REMOVE</button>
+                </div>`
+            )
+            .join('')
+        : '<p class="small muted">No exams scheduled yet. Select a date above to add one.</p>';
+
+      examList.querySelectorAll<HTMLButtonElement>('[data-del-exam]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.exams = state.exams.filter((e) => e.date !== btn.dataset.delExam);
+          void save();
+          showToast('Deployment removed.');
+        });
+      });
+    }
+  }
+
+  $('calPrevMonth')?.addEventListener('click', () => {
+    calMonth -= 1;
+    if (calMonth < 0) {
+      calMonth = 11;
+      calYear -= 1;
+    }
+    renderCalendar();
+  });
+
+  $('calNextMonth')?.addEventListener('click', () => {
+    calMonth += 1;
+    if (calMonth > 11) {
+      calMonth = 0;
+      calYear += 1;
+    }
+    renderCalendar();
+  });
+
+  $('calJumpDec')?.addEventListener('click', () => {
+    calYear = 2026;
+    calMonth = 11;
+    renderCalendar();
+  });
+
+  $('saveExam')?.addEventListener('click', () => {
+    if (!selectedDate) {
+      showToast('Select a calendar date first.');
+      return;
+    }
+    const name = ($('examName') as HTMLInputElement | null)?.value.trim() || '';
+    if (!name) {
+      showToast('Enter the exam or subject name.');
+      return;
+    }
+    const course = ($('examCourse') as HTMLInputElement | null)?.value.trim() || '';
+    const time = ($('examTime') as HTMLInputElement | null)?.value.trim() || '';
+
+    const next: Exam = { date: selectedDate, name, course, time };
+    state.exams = state.exams.filter((e) => e.date !== selectedDate);
+    state.exams.push(next);
+    void save();
+    showToast(`Saved ${name} on ${formatDisplayDate(selectedDate)}.`);
+  });
+
+  function generateDefaultRoute(): void {
+    const sorted = [...state.exams].sort((a, b) => a.date.localeCompare(b.date));
+    if (!sorted.length) {
+      showToast('Add at least one exam date before generating a study route.');
+      return;
+    }
+    const startVal = ($('prepStart') as HTMLInputElement | null)?.value || state.prepStart;
+    state.prepStart = startVal;
+    const hoursVal = Number(($('dailyHours') as HTMLInputElement | null)?.value || state.dailyHours);
+    state.dailyHours = Math.min(16, Math.max(1, hoursVal));
+
+    state.tasks = state.tasks.filter((t) => !t.generated);
+    const start = parseIsoDate(state.prepStart);
+    const firstExam = parseIsoDate(sorted[0].date);
+    const days = Math.max(1, Math.round((firstExam.getTime() - start.getTime()) / 86400000));
+    const templates = [
+      ['Map syllabus & key formulas', 'Exploration', 50],
+      ['Solve core problem set', 'Systems Testing', 60],
+      ['Timed mock & error review', 'Final Countdown', 45],
+    ] as const;
+
+    for (let i = 0; i < days; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i);
+      const exam = sorted[i % sorted.length];
+      const tpl = templates[i % templates.length];
+      state.tasks.push({
+        id: `gen-${Date.now()}-${i}`,
+        title: `${exam.name}: ${tpl[0]}`,
+        subject: exam.name,
+        date: toIsoDate(d),
+        stage: tpl[1],
+        mins: tpl[2],
+        done: false,
+        generated: true,
+      });
+    }
+    void save();
+    showToast('Study route generated from scheduled exams.');
+  }
+
+  $('generateProtocolBtn')?.addEventListener('click', generateDefaultRoute);
+  $('regenerate')?.addEventListener('click', generateDefaultRoute);
+
+  // ==================== MISSION ARCHIVE & PDF READER ====================
+  let activePdfUrl: string | null = null;
+  let activePdfId: string | null = null;
+  let pdfTimerInterval: number | null = null;
+  let pdfTimerRunning = false;
+  let pdfElapsedSec = 0;
+
+  function loadPdfPositions(): Record<string, number> {
+    try {
+      const raw = localStorage.getItem(PDF_POS_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function savePdfPosition(fileId: string, page: number): void {
+    const map = loadPdfPositions();
+    map[fileId] = page;
+    try {
+      localStorage.setItem(PDF_POS_KEY, JSON.stringify(map));
+    } catch {
+      // ignore
+    }
+  }
+
+  function updatePdfTimerBadge(): void {
+    const badge = $('pdfReadingTimerBadge');
+    if (badge) badge.textContent = `PDF TIMER: ${formatMmSs(pdfElapsedSec)}`;
+  }
+
+  function stopPdfTimer(): void {
+    pdfTimerRunning = false;
+    if (pdfTimerInterval !== null) {
+      window.clearInterval(pdfTimerInterval);
+      pdfTimerInterval = null;
+    }
+  }
+
+  function startPdfTimer(): void {
+    stopPdfTimer();
+    pdfTimerRunning = true;
+    pdfTimerInterval = window.setInterval(() => {
+      if (pdfTimerRunning) {
+        pdfElapsedSec += 1;
+        updatePdfTimerBadge();
+      }
+    }, 1000);
+  }
+
+  async function openPdfReader(meta: ArchiveFileMeta): Promise<void> {
+    if (!db) return;
+    const record = await idbGet<{ id: string; blob: Blob }>(db, STORES.ARCHIVE_BLOBS, meta.id);
+    if (!record?.blob) {
+      showToast('PDF binary not found in local vault.');
+      return;
+    }
+    if (activePdfUrl) URL.revokeObjectURL(activePdfUrl);
+    activePdfUrl = URL.createObjectURL(record.blob);
+    activePdfId = meta.id;
+    pdfElapsedSec = 0;
+    updatePdfTimerBadge();
+    startPdfTimer();
+
+    const panel = $('pdfReaderPanel');
+    const frame = $('pdfFrame') as HTMLIFrameElement | null;
+    const title = $('pdfReaderTitle');
+    const metaEl = $('pdfReaderMeta');
+    const pageInput = $('pdfPageBookmark') as HTMLInputElement | null;
+    const positions = loadPdfPositions();
+    const lastPage = positions[meta.id] || 1;
+
+    if (title) title.textContent = `PDF READER // ${meta.name}`;
+    if (metaEl) metaEl.textContent = `${meta.subject || 'General'} · Last bookmarked page: ${lastPage}`;
+    if (pageInput) pageInput.value = String(lastPage);
+    if (frame) frame.src = `${activePdfUrl}#page=${lastPage}`;
+    panel?.classList.remove('hide');
+    panel?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
+  }
+
+  $('pdfTimerToggle')?.addEventListener('click', () => {
+    const btn = $('pdfTimerToggle');
+    pdfTimerRunning = !pdfTimerRunning;
+    if (btn) btn.textContent = pdfTimerRunning ? 'PAUSE TIMER' : 'RESUME TIMER';
+  });
+
+  $('pdfSaveBookmarkBtn')?.addEventListener('click', () => {
+    if (!activePdfId) return;
+    const page = Math.max(1, Number(($('pdfPageBookmark') as HTMLInputElement | null)?.value || 1));
+    savePdfPosition(activePdfId, page);
+    showToast(`Bookmarked page ${page}.`);
+  });
+
+  $('pdfFullscreenBtn')?.addEventListener('click', () => {
+    const frame = $('pdfFrame');
+    if (frame && frame.requestFullscreen) {
+      void frame.requestFullscreen();
+    }
+  });
+
+  $('pdfCloseBtn')?.addEventListener('click', () => {
+    stopPdfTimer();
+    $('pdfReaderPanel')?.classList.add('hide');
+    if (activePdfUrl) {
+      URL.revokeObjectURL(activePdfUrl);
+      activePdfUrl = null;
+    }
+    activePdfId = null;
+  });
+
+  function renderArchive(): void {
+    const list = $('archiveList');
+    const countLbl = $('archiveCountLabel');
+    if (countLbl) countLbl.textContent = `${archiveFiles.length} FILE${archiveFiles.length === 1 ? '' : 'S'} STORED`;
+    if (!list) return;
+
+    const q = (($('archiveSearch') as HTMLInputElement | null)?.value || '').toLowerCase();
+    const fmt = ($('archiveFilterType') as HTMLSelectElement | null)?.value || 'all';
+
+    const filtered = archiveFiles.filter((f) => {
+      const matchesQ =
+        !q ||
+        f.name.toLowerCase().includes(q) ||
+        f.subject.toLowerCase().includes(q) ||
+        f.tags.some((t) => t.toLowerCase().includes(q));
+      if (!matchesQ) return false;
+      if (fmt === 'all') return true;
+      if (fmt === 'pdf') return f.mimeType === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+      if (fmt === 'image') return f.mimeType.startsWith('image/');
+      if (fmt === 'text') return f.mimeType.startsWith('text/');
+      if (fmt === 'audio') return f.mimeType.startsWith('audio/');
+      return (
+        f.mimeType !== 'application/pdf' &&
+        !f.mimeType.startsWith('image/') &&
+        !f.mimeType.startsWith('text/') &&
+        !f.mimeType.startsWith('audio/')
+      );
+    });
+
+    list.innerHTML = filtered.length
+      ? filtered
+          .map((f) => {
+            const isPdf = f.mimeType === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+            return `<div class="task-row">
+              <div>
+                <div class="task-title">${escHtml(f.name)}</div>
+                <div class="task-meta">${escHtml(f.subject || 'General')} · ${escHtml(
+                  f.module || 'No module'
+                )} · ${formatBytes(f.size)}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${isPdf ? `<button class="btn primary" data-open-pdf="${escHtml(f.id)}" type="button">READ PDF</button>` : ''}
+                <button class="btn" data-dl-file="${escHtml(f.id)}" type="button">DOWNLOAD</button>
+                <button class="btn ghost" data-del-file="${escHtml(f.id)}" type="button">DELETE</button>
+              </div>
+            </div>`;
+          })
+          .join('')
+      : '<p class="small muted">No local study files stored yet. Upload PDFs, notes, images, or audio above.</p>';
+
+    list.querySelectorAll<HTMLButtonElement>('[data-open-pdf]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const meta = archiveFiles.find((f) => f.id === btn.dataset.openPdf);
+        if (meta) void openPdfReader(meta);
+      });
+    });
+
+    list.querySelectorAll<HTMLButtonElement>('[data-dl-file]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!db) return;
+        const meta = archiveFiles.find((f) => f.id === btn.dataset.dlFile);
+        const rec = await idbGet<{ id: string; blob: Blob }>(db, STORES.ARCHIVE_BLOBS, btn.dataset.dlFile || '');
+        if (!meta || !rec?.blob) return;
+        const url = URL.createObjectURL(rec.blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = meta.name;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    });
+
+    list.querySelectorAll<HTMLButtonElement>('[data-del-file]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.delFile || '';
+        if (db) {
+          await idbDelete(db, STORES.ARCHIVE_META, id);
+          await idbDelete(db, STORES.ARCHIVE_BLOBS, id);
+        }
+        archiveFiles = archiveFiles.filter((f) => f.id !== id);
+        renderArchive();
+        void refreshStorageTelemetry();
+        showToast('File removed from local archive.');
+      });
+    });
+  }
+
+  $('archiveUploadBtn')?.addEventListener('click', async () => {
+    const fileInput = $('archiveFileInput') as HTMLInputElement | null;
+    const file = fileInput?.files?.[0];
+    if (!file) {
+      showToast('Select a file to store in the archive.');
+      return;
+    }
+    const subject = ($('archiveSubject') as HTMLInputElement | null)?.value.trim() || 'General';
+    const mod = ($('archiveModule') as HTMLInputElement | null)?.value.trim() || '';
+    const tagsRaw = ($('archiveTags') as HTMLInputElement | null)?.value.trim() || '';
+    const tags = tagsRaw ? tagsRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+
+    const id = `file-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const meta: ArchiveFileMeta = {
+      id,
+      name: file.name,
+      subject,
+      module: mod,
+      topic: '',
+      mimeType: file.type || 'application/octet-stream',
+      size: file.size,
+      description: '',
+      tags,
+      uploadedAt: new Date().toISOString(),
+      notes: '',
+      revised: false,
+    };
+
+    if (db) {
+      await idbPut(db, STORES.ARCHIVE_BLOBS, { id, blob: file });
+      await idbPut(db, STORES.ARCHIVE_META, meta);
+    }
+    archiveFiles.unshift(meta);
+    if (fileInput) fileInput.value = '';
+    renderArchive();
+    void refreshStorageTelemetry();
+    showToast(`Stored ${file.name} locally in IndexedDB.`);
+  });
+
+  $('archiveSearch')?.addEventListener('input', renderArchive);
+  $('archiveFilterType')?.addEventListener('change', renderArchive);
+
+  // ==================== MISSION LOG & TASKS ====================
+  function openTaskModal(): void {
+    const d = $('newTaskDate') as HTMLInputElement | null;
+    if (d && !d.value) d.value = toIsoDate(now);
+    $('taskModal')?.classList.add('open');
+  }
+
+  $('openAddTask')?.addEventListener('click', openTaskModal);
+  $('cancelTask')?.addEventListener('click', () => $('taskModal')?.classList.remove('open'));
+
+  $('saveTask')?.addEventListener('click', () => {
+    const title = ($('newTaskTitle') as HTMLInputElement | null)?.value.trim() || '';
+    if (!title) {
+      showToast('Enter a mission objective.');
+      return;
+    }
+    const task: MissionTask = {
+      id: `task-${Date.now()}`,
+      title,
+      subject: ($('newTaskSubject') as HTMLInputElement | null)?.value.trim() || 'General',
+      date: ($('newTaskDate') as HTMLInputElement | null)?.value || toIsoDate(now),
+      stage: ($('newTaskStage') as HTMLSelectElement | null)?.value || 'Custom',
+      mins: Math.max(5, Number(($('newTaskMins') as HTMLInputElement | null)?.value || 45)),
+      done: false,
+      generated: false,
+    };
+    state.tasks.push(task);
+    const titleInp = $('newTaskTitle') as HTMLInputElement | null;
+    if (titleInp) titleInp.value = '';
+    $('taskModal')?.classList.remove('open');
+    void save();
+    showToast('Objective logged.');
+  });
+
+  function renderTasks(): void {
+    const host = $('allTasks');
+    if (!host) return;
+    const q = (($('taskSearch') as HTMLInputElement | null)?.value || '').toLowerCase();
+    const filter = ($('taskFilter') as HTMLSelectElement | null)?.value || 'all';
+
+    const list = state.tasks
+      .filter((t) => {
+        const matchesQ = !q || t.title.toLowerCase().includes(q) || t.subject.toLowerCase().includes(q);
+        const matchesF = filter === 'all' || (filter === 'done' ? t.done : !t.done);
+        return matchesQ && matchesF;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    host.innerHTML = list.length
+      ? list
+          .map(
+            (t) => `<div class="task-row${t.done ? ' done' : ''}">
+              <label class="task-left">
+                <input type="checkbox" data-toggle-task="${escHtml(t.id)}" ${t.done ? 'checked' : ''}>
+                <div>
+                  <div class="task-title">${escHtml(t.title)}</div>
+                  <div class="task-meta">${escHtml(formatDisplayDate(t.date))} · ${escHtml(t.subject)} · ${
+                    t.mins
+                  }m · ${escHtml(t.stage)}</div>
+                </div>
+              </label>
+              <button class="btn ghost" data-del-task="${escHtml(t.id)}" type="button">DELETE</button>
+            </div>`
+          )
+          .join('')
+      : '<p class="small muted">No objectives match this filter.</p>';
+
+    host.querySelectorAll<HTMLInputElement>('[data-toggle-task]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const target = state.tasks.find((t) => t.id === cb.dataset.toggleTask);
+        if (target) {
+          target.done = cb.checked;
+          void save();
+        }
+      });
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-del-task]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tasks = state.tasks.filter((t) => t.id !== btn.dataset.delTask);
+        void save();
+      });
+    });
+  }
+
+  $('taskSearch')?.addEventListener('input', renderTasks);
+  $('taskFilter')?.addEventListener('change', renderTasks);
+
+  function renderMissionLogTelemetry(): void {
+    const totalMins = sessions.reduce((acc, s) => acc + s.mins, 0);
+    const badge = $('sessionTotalsBadge');
+    if (badge) badge.textContent = `${totalMins} MIN TOTAL`;
+
+    const histEl = $('sessionHistoryList');
+    if (histEl) {
+      histEl.innerHTML = sessions.length
+        ? sessions
+            .slice(0, 15)
+            .map(
+              (s) => `<div class="exam-row">
+                <div><b>${escHtml(s.subject)}</b> · ${escHtml(formatDisplayDate(s.date))}${
+                  s.notes ? ` <span class="muted">(${escHtml(s.notes)})</span>` : ''
+                }</div>
+                <span class="accent-amber">${s.mins} min</span>
+              </div>`
+            )
+            .join('')
+        : '<p class="small muted">No study sessions recorded yet. Start the Study Timer on Mission Control.</p>';
+    }
+
+    const subjEl = $('subjectStatsList');
+    if (subjEl) {
+      const bySubj = new Map<string, number>();
+      for (const s of sessions) {
+        bySubj.set(s.subject, (bySubj.get(s.subject) ?? 0) + s.mins);
+      }
+      const entries = [...bySubj.entries()].sort((a, b) => b[1] - a[1]);
+      subjEl.innerHTML = entries.length
+        ? entries
+            .map(
+              ([subj, mins]) => `<div class="exam-row">
+                <span>${escHtml(subj)}</span>
+                <span class="accent-green">${mins} min</span>
+              </div>`
+            )
+            .join('')
+        : '<p class="small muted">Subject totals will appear once study sessions are recorded.</p>';
+    }
+  }
+
+  // ==================== MISSION CONTROL (01) ====================
+  function renderMissionControl(): void {
+    const today = toIsoDate(now);
+    const todayLabel = $('todayLabel');
+    if (todayLabel) todayLabel.textContent = formatDisplayDate(today).toUpperCase();
+
+    const total = state.tasks.length;
+    const done = state.tasks.filter((t) => t.done).length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+
+    const statProgress = $('statProgress');
+    const overallBar = $('overallBar');
+    const statDone = $('statDone');
+    const statTotal = $('statTotal');
+    const statExams = $('statExams');
+    const statStreak = $('statStreak');
+
+    if (statProgress) statProgress.textContent = `${pct}%`;
+    if (overallBar) overallBar.style.width = `${pct}%`;
+    if (statDone) statDone.textContent = String(done);
+    if (statTotal) statTotal.textContent = `${total} TOTAL OBJECTIVES`;
+    if (statExams) statExams.textContent = String(state.exams.length);
+
+    const streakDates = new Set(state.tasks.filter((t) => t.done).map((t) => t.date));
+    if (statStreak) statStreak.textContent = String(streakDates.size);
+
+    const upcoming = state.exams
+      .filter((e) => e.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const nextCd = $('nextCountdown');
+    const cdLabel = $('countdownLabel');
+    if (upcoming.length > 0 && nextCd && cdLabel) {
+      const diff = Math.max(
+        0,
+        Math.round((parseIsoDate(upcoming[0].date).getTime() - parseIsoDate(today).getTime()) / 86400000)
+      );
+      nextCd.textContent = String(diff);
+      cdLabel.textContent = `DAYS TO ${upcoming[0].name.toUpperCase()}`;
+    } else if (nextCd && cdLabel) {
+      nextCd.textContent = '--';
+      cdLabel.textContent = 'NO EXAMS SCHEDULED';
+    }
+
+    const todayList = state.tasks.filter((t) => t.date === today);
+    const todayCount = $('todayTaskCount');
+    if (todayCount) todayCount.textContent = `${todayList.length} OBJECTIVE${todayList.length === 1 ? '' : 'S'}`;
+
+    const todayEl = $('todayMissions');
+    if (todayEl) {
+      todayEl.innerHTML = todayList.length
+        ? todayList
+            .map(
+              (t) => `<div class="task-row${t.done ? ' done' : ''}">
+                <label class="task-left">
+                  <input type="checkbox" data-ctrl-toggle="${escHtml(t.id)}" ${t.done ? 'checked' : ''}>
+                  <div>
+                    <div class="task-title">${escHtml(t.title)}</div>
+                    <div class="task-meta">${escHtml(t.subject)} · ${t.mins}m</div>
+                  </div>
+                </label>
+              </div>`
+            )
+            .join('')
+        : '<p class="small muted">No objectives scheduled for today. Use "+ NEW OBJECTIVE" below to add one.</p>';
+
+      todayEl.querySelectorAll<HTMLInputElement>('[data-ctrl-toggle]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const target = state.tasks.find((t) => t.id === cb.dataset.ctrlToggle);
+          if (target) {
+            target.done = cb.checked;
+            void save();
+          }
+        });
+      });
+    }
+
+    const upEl = $('upcomingExams');
+    if (upEl) {
+      upEl.innerHTML = upcoming.length
+        ? upcoming
+            .slice(0, 5)
+            .map(
+              (e) => `<div class="exam-row">
+                <span>${escHtml(e.name)}</span>
+                <span class="accent-amber">${escHtml(formatDisplayDate(e.date))}</span>
+              </div>`
+            )
+            .join('')
+        : '<p class="small muted">No upcoming exam dates plotted.</p>';
+    }
+
+    const rText = $('readinessText');
+    const rBar = $('readinessBar');
+    const rHint = $('readinessHint');
+    if (rText) rText.textContent = `${pct}%`;
+    if (rBar) rBar.style.width = `${pct}%`;
+    if (rHint) {
+      rHint.textContent = total
+        ? `${done} of ${total} objectives cleared.`
+        : 'Complete your first objective to establish a signal.';
+    }
+  }
+
+  // ==================== LOCAL MUSIC PLAYER (PERSISTENT ACROSS NAV) ====================
+  const audioEl = new Audio();
+  audioEl.volume = 0.8;
+  const audioQueue: LocalAudioTrack[] = [];
+  let audioIndex = -1;
+
+  function renderAudioUi(): void {
+    const vinyl = $('vinylDisc');
+    const playBtn = $('audioPlayPauseBtn');
+    const titleEl = $('trackTitle');
+    const metaEl = $('trackMeta');
+    const queueEl = $('audioQueueList');
+
+    const isPlaying = !audioEl.paused && audioIndex >= 0;
+    vinyl?.classList.toggle('playing', isPlaying);
+    if (playBtn) playBtn.textContent = isPlaying ? '⏸ PAUSE' : '▶ PLAY';
+
+    if (audioIndex >= 0 && audioQueue[audioIndex]) {
+      if (titleEl) titleEl.textContent = audioQueue[audioIndex].name;
+      if (metaEl) metaEl.textContent = isPlaying ? 'PLAYING FROM LOCAL DEVICE' : 'PAUSED';
+    }
+
+    if (queueEl) {
+      queueEl.innerHTML = audioQueue.length
+        ? audioQueue
+            .map(
+              (t, idx) => `<div class="exam-row">
+                <span style="${idx === audioIndex ? 'color:var(--gold);font-weight:600' : ''}">${escHtml(t.name)}</span>
+                <button class="btn ghost" data-play-idx="${idx}" type="button">${
+                  idx === audioIndex && isPlaying ? 'PLAYING' : 'PLAY'
+                }</button>
+              </div>`
+            )
+            .join('')
+        : '<p class="small muted">Queue empty. Select local audio files above.</p>';
+
+      queueEl.querySelectorAll<HTMLButtonElement>('[data-play-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playTrackAt(Number(btn.dataset.playIdx));
+        });
+      });
+    }
+  }
+
+  function playTrackAt(idx: number): void {
+    if (idx < 0 || idx >= audioQueue.length) return;
+    audioIndex = idx;
+    audioEl.src = audioQueue[idx].url;
+    void audioEl.play();
+    renderAudioUi();
+  }
+
+  audioEl.addEventListener('play', renderAudioUi);
+  audioEl.addEventListener('pause', renderAudioUi);
+  audioEl.addEventListener('ended', () => {
+    if (audioIndex + 1 < audioQueue.length) playTrackAt(audioIndex + 1);
+    else renderAudioUi();
+  });
+  audioEl.addEventListener('timeupdate', () => {
+    const cur = $('audioCurrentTime');
+    const dur = $('audioDuration');
+    const seek = $('audioSeek') as HTMLInputElement | null;
+    if (cur) cur.textContent = formatMmSs(audioEl.currentTime);
+    if (dur && Number.isFinite(audioEl.duration)) dur.textContent = formatMmSs(audioEl.duration);
+    if (seek && audioEl.duration > 0) {
+      seek.value = String(Math.round((audioEl.currentTime / audioEl.duration) * 100));
+    }
+  });
+
+  $('localAudioInput')?.addEventListener('change', (e) => {
+    const files = (e.target as HTMLInputElement).files;
+    if (!files?.length) return;
+    for (const f of Array.from(files)) {
+      audioQueue.push({ id: `${Date.now()}-${f.name}`, name: f.name, url: URL.createObjectURL(f) });
+    }
+    if (audioIndex === -1) playTrackAt(0);
+    else renderAudioUi();
+  });
+
+  $('audioPlayPauseBtn')?.addEventListener('click', () => {
+    if (audioIndex === -1 && audioQueue.length > 0) {
+      playTrackAt(0);
+      return;
+    }
+    if (audioEl.paused) void audioEl.play();
+    else audioEl.pause();
+  });
+
+  $('audioPrevBtn')?.addEventListener('click', () => {
+    if (audioQueue.length === 0) return;
+    playTrackAt((audioIndex - 1 + audioQueue.length) % audioQueue.length);
+  });
+
+  $('audioNextBtn')?.addEventListener('click', () => {
+    if (audioQueue.length === 0) return;
+    playTrackAt((audioIndex + 1) % audioQueue.length);
+  });
+
+  $('audioSeek')?.addEventListener('input', (e) => {
+    if (!Number.isFinite(audioEl.duration) || audioEl.duration <= 0) return;
+    const pct = Number((e.target as HTMLInputElement).value);
+    audioEl.currentTime = (pct / 100) * audioEl.duration;
+  });
+
+  $('audioVolume')?.addEventListener('input', (e) => {
+    audioEl.volume = Number((e.target as HTMLInputElement).value);
+  });
+
+  // ==================== SYSTEMS & SYNC (06) ====================
+  $('saveProfile')?.addEventListener('click', () => {
+    const name = ($('profileName') as HTMLInputElement | null)?.value.trim() || '';
+    const branch = ($('profileBranch') as HTMLSelectElement | null)?.value || '';
+    if (!validCallsign(name) || !branch) {
+      showToast('Enter a valid callsign and branch.');
+      return;
+    }
+    state.profile = { name, branch, updatedAt: new Date().toISOString() };
+    void save();
+    updateHeader();
+    showToast('Specialist profile updated.');
+  });
+
+  $('exportData')?.addEventListener('click', () => {
+    const payload = { version: 2, exportedAt: new Date().toISOString(), state, sessions };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hail-mary-backup-${toIsoDate(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Mission backup exported.');
+  });
+
+  $('importData')?.addEventListener('click', () => $('importFile')?.click());
+  $('importFile')?.addEventListener('change', async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    if (!window.confirm('Restore from this backup? Existing records will be replaced with the backup data.')) {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(await file.text()) as { state?: MissionState; sessions?: StudySession[] };
+      if (!parsed.state) throw new Error('Invalid backup structure');
+      state = { ...defaultState(), ...parsed.state };
+      if (Array.isArray(parsed.sessions)) {
+        sessions = parsed.sessions;
+        if (db) {
+          for (const s of sessions) await idbPut(db, STORES.SESSIONS, s);
+        }
+      }
+      await save();
+      updateHeader();
+      showToast('Backup restored.');
+    } catch {
+      showToast('Invalid backup JSON file.');
+    }
+  });
+
+  $('localLogoutBtn')?.addEventListener('click', () => {
+    if (!window.confirm('Switch specialist? Your exams, tasks, and archive files will remain on this device.')) {
+      return;
+    }
+    showOnboard();
+  });
+
+  $('resetAll')?.addEventListener('click', async () => {
+    if (!window.confirm('Reset ALL local mission data, exams, tasks, and archive files? This cannot be undone.')) {
+      return;
+    }
+    if (db) await clearAllMissionData(db);
+    state = defaultState();
+    sessions = [];
+    archiveFiles = [];
+    renderAll();
+    showOnboard();
+    showToast('All local mission data cleared.');
+  });
+
+  $('requestPersistBtn')?.addEventListener('click', async () => {
+    const granted = await requestPersistentStorage();
+    showToast(granted ? 'Persistent storage granted.' : 'Browser kept best-effort storage.');
+    void refreshStorageTelemetry();
+  });
+
+  // ==================== MASTER RENDER & BOOT ====================
+  function renderAll(): void {
+    renderMissionControl();
+    renderCalendar();
+    renderArchive();
+    renderTasks();
+    renderMissionLogTelemetry();
+    renderAudioUi();
+    updateTarsScreenContext();
+    void refreshStorageTelemetry();
+  }
+
+  renderTimerUi();
+  if (prefs.lastActivePage && ['control', 'calendar', 'archive', 'log', 'music', 'systems'].includes(prefs.lastActivePage)) {
+    currentScreen = prefs.lastActivePage as ScreenId;
+    document.querySelectorAll('.nav button').forEach((b) => {
+      b.classList.toggle('active', (b as HTMLElement).dataset.page === currentScreen);
+    });
+    document.querySelectorAll('.page').forEach((p) => {
+      p.classList.toggle('active', p.id === `page-${currentScreen}`);
+    });
+  }
+
+  // Always run the Gargantua intro on app open (Option C)
+  startGargantuaIntro();
+}
+
+void bootstrap();
