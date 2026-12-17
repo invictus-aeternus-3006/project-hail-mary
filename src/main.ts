@@ -2,6 +2,7 @@ import './styles/fonts.css';
 import './styles/intro.css';
 import './styles/app.css';
 import './styles/home.css';
+import './styles/luxe.css';
 
 import {
   clearAllMissionData,
@@ -193,9 +194,9 @@ async function bootstrap(): Promise<void> {
       const online = navigator.onLine;
       offlineStatusEl.textContent = online
         ? swStatus.registered
-          ? 'SYSTEM ONLINE · OFFLINE READY'
-          : 'SYSTEM ONLINE'
-        : 'OFFLINE MODE · LOCAL VAULT';
+          ? 'Ready, even offline'
+          : 'Ready'
+        : 'Offline · everything is here';
     };
     updateNetLabel();
     window.addEventListener('online', updateNetLabel);
@@ -216,7 +217,7 @@ async function bootstrap(): Promise<void> {
     }
   } catch (err) {
     console.error('IndexedDB initialisation failed:', err);
-    showToast('Storage warning: IndexedDB unavailable in this browser context.');
+    showToast('Storage is unavailable in this browser, so changes will not be kept.');
   }
 
   // If this load is Spotify's redirect back, finish the login (then clean the URL)
@@ -228,7 +229,7 @@ async function bootstrap(): Promise<void> {
         await saveMissionState(db, state);
       } catch (err) {
         console.error('Failed to save to IndexedDB:', err);
-        showToast('Failed to save mission data to local storage.');
+        showToast('Your changes could not be saved on this device.');
       }
     }
     renderAll();
@@ -239,18 +240,16 @@ async function bootstrap(): Promise<void> {
     if (!statusEl) return;
     const quota = await getStorageQuotaInfo();
     if (!quota.supported) {
-      statusEl.textContent = 'IndexedDB active. Browser storage quota API is unavailable.';
+      statusEl.textContent = 'Everything is kept on this device.';
       return;
     }
     const persistLabel =
       quota.persisted === true
-        ? 'Persistent storage granted'
+        ? 'Protected: your browser will keep it'
         : quota.persisted === false
-          ? 'Best-effort storage (browser may evict if disk is low)'
-          : 'Persistence status unknown';
-    statusEl.textContent = `IndexedDB active · ${formatBytes(quota.usageBytes)} used of ${formatBytes(
-      quota.quotaBytes
-    )} (${quota.percentUsed}%). ${persistLabel}.`;
+          ? 'Not yet protected; your browser could clear it if space runs low'
+          : 'Protection unknown';
+    statusEl.textContent = `${formatBytes(quota.usageBytes)} kept on this device. ${persistLabel}.`;
   }
 
   // ==================== GARGANTUA INTRO (PLAYS EVERY LAUNCH) ====================
@@ -286,7 +285,7 @@ async function bootstrap(): Promise<void> {
     const target = new Date('2026-12-22T09:30:00+05:30').getTime();
     const diff = target - Date.now();
     if (diff <= 0) {
-      clock.textContent = 'DEPLOYMENT ACTIVE';
+      clock.textContent = 'Today is the day';
       return;
     }
     const d = Math.floor(diff / 86400000);
@@ -378,7 +377,7 @@ async function bootstrap(): Promise<void> {
     atlas?.setState('briefing', 2600);
     window.setTimeout(() => {
       atlasSay(
-        `Hello, ${state.profile?.name ?? 'pilot'}. I was asleep in the dark until you arrived. Tell me what to do in the line under me: block dates, add tasks, open a file, play a song. Say help to hear everything I understand. Nothing leaves this device.`
+        `Hello, ${state.profile?.name ?? 'there'}. I was asleep in the dark until you arrived. Tell me what to do in the line under me: block dates, add tasks, open a file, play a song. Say help to hear everything I understand. Nothing leaves this device.`
       );
     }, reduced ? 0 : 3600);
   }
@@ -393,7 +392,7 @@ async function bootstrap(): Promise<void> {
     if (!validCallsign(name)) {
       if (err) {
         err.textContent =
-          'Enter a valid callsign: 3–16 characters, starting with a letter (letters, numbers, _ or -).';
+          'Please choose a name of 3–16 characters, beginning with a letter (letters, numbers, _ or -).';
         err.style.display = 'block';
       }
       return;
@@ -420,14 +419,23 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  // stage values are stored as before; these are the names shown
+  const STAGE_LABEL: Record<string, string> = {
+    Exploration: 'First reading',
+    'Systems Testing': 'Practice',
+    'Final Countdown': 'Final revision',
+    Deployment: 'Examination day',
+    Custom: 'Other',
+  };
+
   // ==================== ATLAS — 3D PERSISTENT COMPANION ====================
   const SCREEN_LABELS: Record<ScreenId, string> = {
-    control: '01 / MISSION CONTROL',
+    control: '01 / Today',
     calendar: '02 / CALENDAR',
-    archive: '03 / MISSION ARCHIVE',
-    log: '04 / MISSION LOG',
+    archive: '03 / Files',
+    log: '04 / Progress',
     music: '05 / MUSIC',
-    systems: '06 / SYSTEMS & SYNC',
+    systems: '06 / Settings',
   };
   const STATE_LABEL: Record<FigureState, string> = {
     idle: 'IDLE',
@@ -674,7 +682,7 @@ async function bootstrap(): Promise<void> {
     archive: 'Files',
     log: 'Progress',
     music: 'Music',
-    systems: 'Systems',
+    systems: 'Settings',
   };
 
   /** Play a topic's animation for a moment, then go back to whatever is open. */
@@ -1054,7 +1062,7 @@ async function bootstrap(): Promise<void> {
     if (chip) {
       chip.textContent = state.profile
         ? `${state.profile.name.toUpperCase()} · ${state.profile.branch.split(' ')[0].toUpperCase()}`
-        : 'UNIDENTIFIED SPECIALIST';
+        : 'Welcome';
     }
     const pName = $('profileName') as HTMLInputElement | null;
     const pBranch = $('profileBranch') as HTMLSelectElement | null;
@@ -1176,7 +1184,7 @@ async function bootstrap(): Promise<void> {
     const today = toIsoDate(now);
     const next = state.exams.filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
     if (!next) {
-      cd.textContent = 'NO EXAMS SCHEDULED';
+      cd.textContent = 'No examinations planned';
       return;
     }
     const days = Math.round((parseIsoDate(next.date).getTime() - parseIsoDate(today).getTime()) / 86400000);
@@ -1231,10 +1239,10 @@ async function bootstrap(): Promise<void> {
     if (stopBtn) stopBtn.disabled = elapsedMs < 1000;
     if (statusLine) {
       statusLine.textContent = timerState.running
-        ? `Active study operation${timerState.subject ? ` (${timerState.subject})` : ''}.`
+        ? `In session${timerState.subject ? `: ${timerState.subject}` : ''}.`
         : elapsedMs > 0
-          ? 'Timer paused. Paused time does not count.'
-          : 'Timer idle. Elapsed time is timestamp-backed across reloads.';
+          ? 'Paused. Time away is not counted.'
+          : 'Ready when you are.';
     }
   }
 
@@ -1370,13 +1378,13 @@ async function bootstrap(): Promise<void> {
                 </div>`
             )
             .join('')
-        : '<p class="small muted">No exams scheduled yet. Select a date above to add one.</p>';
+        : '<p class="small muted">No examinations yet. Choose a date above to add one.</p>';
 
       examList.querySelectorAll<HTMLButtonElement>('[data-del-exam]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.exams = state.exams.filter((e) => e.date !== btn.dataset.delExam);
           void save();
-          showToast('Deployment removed.');
+          showToast('Examination removed.');
         });
       });
     }
@@ -1405,7 +1413,7 @@ async function bootstrap(): Promise<void> {
   function generateDefaultRoute(): void {
     const sorted = [...state.exams].sort((a, b) => a.date.localeCompare(b.date));
     if (!sorted.length) {
-      showToast('Add at least one exam date before generating a study route.');
+      showToast('Add an examination first, and I will compose a plan around it.');
       return;
     }
     const startVal = ($('prepStart') as HTMLInputElement | null)?.value || state.prepStart;
@@ -1440,7 +1448,7 @@ async function bootstrap(): Promise<void> {
       });
     }
     void save();
-    showToast('Study route generated from scheduled exams.');
+    showToast('Your study plan has been composed.');
   }
 
   $('generateProtocolBtn')?.addEventListener('click', generateDefaultRoute);
@@ -1474,7 +1482,7 @@ async function bootstrap(): Promise<void> {
 
   function updatePdfTimerBadge(): void {
     const badge = $('pdfReadingTimerBadge');
-    if (badge) badge.textContent = `PDF TIMER: ${formatMmSs(pdfElapsedSec)}`;
+    if (badge) badge.textContent = `Reading time ${formatMmSs(pdfElapsedSec)}`;
   }
 
   function stopPdfTimer(): void {
@@ -1569,7 +1577,7 @@ async function bootstrap(): Promise<void> {
   function renderArchive(): void {
     const list = $('archiveList');
     const countLbl = $('archiveCountLabel');
-    if (countLbl) countLbl.textContent = `${archiveFiles.length} FILE${archiveFiles.length === 1 ? '' : 'S'} STORED`;
+    if (countLbl) countLbl.textContent = `${archiveFiles.length || 'None'}${archiveFiles.length ? ` file${archiveFiles.length === 1 ? '' : 's'}` : ' yet'}`;
     if (!list) return;
 
     const q = (($('archiveSearch') as HTMLInputElement | null)?.value || '').toLowerCase();
@@ -1648,7 +1656,7 @@ async function bootstrap(): Promise<void> {
         archiveFiles = archiveFiles.filter((f) => f.id !== id);
         renderArchive();
         void refreshStorageTelemetry();
-        showToast('File removed from local archive.');
+        showToast('File removed.');
       });
     });
   }
@@ -1657,7 +1665,7 @@ async function bootstrap(): Promise<void> {
     const fileInput = $('archiveFileInput') as HTMLInputElement | null;
     const file = fileInput?.files?.[0];
     if (!file) {
-      showToast('Select a file to store in the archive.');
+      showToast('Choose a file to keep.');
       return;
     }
     const subject = ($('archiveSubject') as HTMLInputElement | null)?.value.trim() || 'General';
@@ -1689,7 +1697,7 @@ async function bootstrap(): Promise<void> {
     if (fileInput) fileInput.value = '';
     renderArchive();
     void refreshStorageTelemetry();
-    showToast(`Stored ${file.name} locally in IndexedDB.`);
+    showToast(`${file.name} is now kept in the app.`);
   });
 
   $('archiveSearch')?.addEventListener('input', renderArchive);
@@ -1746,7 +1754,7 @@ async function bootstrap(): Promise<void> {
           <p>${
             vaultNeedsReconnect
               ? 'Your browser asks to re-confirm folder access after a restart. One click and everything is back.'
-              : 'Pick one folder on this computer. Every subfolder becomes a mission dossier. Files stay exactly where they are; the app only reads them.'
+              : 'Choose one folder on this computer. Each subfolder becomes a dossier. Your files stay exactly where they are; the app only reads them.'
           }</p>
           <button class="btn primary" data-vault-link type="button">${vaultNeedsReconnect ? 'RECONNECT' : 'LINK FOLDER'}</button>
         </div>`;
@@ -1996,7 +2004,7 @@ async function bootstrap(): Promise<void> {
       showToast(
         vaultEntries.length
           ? `“${name}” isn't in the linked folder any more. Was it moved or renamed?`
-          : 'Link your study folder in Mission Archive to open this file.'
+          : 'Link your study folder in Files to open this.'
       );
       return;
     }
@@ -2205,7 +2213,7 @@ async function bootstrap(): Promise<void> {
     }
     const kicker = $('dayPackKicker');
     const blockedFor = state.blocked?.[date];
-    if (kicker) kicker.textContent = `${date === today ? "TODAY'S PACK" : 'DAY PACK'}${blockedFor ? ` · BLOCKED FOR ${blockedFor.toUpperCase()}` : ''}`;
+    if (kicker) kicker.textContent = `${date === today ? 'Today' : 'This day'}${blockedFor ? ` · reserved for ${blockedFor}` : ''}`;
 
     const dayRefs = state.dayMaterials?.[date] ?? [];
     const dayHost = $('dayPackDay');
@@ -2411,7 +2419,7 @@ async function bootstrap(): Promise<void> {
   $('saveTask')?.addEventListener('click', () => {
     const title = ($('newTaskTitle') as HTMLInputElement | null)?.value.trim() || '';
     if (!title) {
-      showToast('Enter a mission objective.');
+      showToast('What would you like to study?');
       return;
     }
     const task: MissionTask = {
@@ -2432,7 +2440,7 @@ async function bootstrap(): Promise<void> {
     if (titleInp) titleInp.value = '';
     $('taskModal')?.classList.remove('open');
     void save();
-    showToast('Objective logged.');
+    showToast('Added to your agenda.');
   });
 
   function renderTasks(): void {
@@ -2459,7 +2467,7 @@ async function bootstrap(): Promise<void> {
                   <div class="task-title">${escHtml(t.title)}</div>
                   <div class="task-meta">${escHtml(formatDisplayDate(t.date))} · ${escHtml(t.subject)} · ${
                     t.mins
-                  }m · ${escHtml(t.stage)}</div>
+                  }m · ${escHtml(STAGE_LABEL[t.stage] ?? t.stage)}</div>
                 </div>
               </label>
               <div class="task-actions">${attachBtnHtml(t.id, t.resourceIds?.length ?? 0)}<button class="btn ghost" data-del-task="${escHtml(t.id)}" type="button">DELETE</button></div>
@@ -2467,7 +2475,7 @@ async function bootstrap(): Promise<void> {
             </div>`
           )
           .join('')
-      : '<p class="small muted">No objectives match this filter.</p>';
+      : '<p class="small muted">Nothing on your agenda matches.</p>';
 
     host.querySelectorAll<HTMLInputElement>('[data-toggle-task]').forEach((cb) => {
       cb.addEventListener('change', () => {
@@ -2493,7 +2501,7 @@ async function bootstrap(): Promise<void> {
   function renderMissionLogTelemetry(): void {
     const totalMins = sessions.reduce((acc, s) => acc + s.mins, 0);
     const badge = $('sessionTotalsBadge');
-    if (badge) badge.textContent = `${totalMins} MIN TOTAL`;
+    if (badge) badge.textContent = `${totalMins} min in all`;
 
     const histEl = $('sessionHistoryList');
     if (histEl) {
@@ -2509,7 +2517,7 @@ async function bootstrap(): Promise<void> {
               </div>`
             )
             .join('')
-        : '<p class="small muted">No study sessions recorded yet. Start the Study Timer on Mission Control.</p>';
+        : '<p class="small muted">No study sessions recorded yet. Begin a focus session on Today.</p>';
     }
 
     const subjEl = $('subjectStatsList');
@@ -2554,7 +2562,7 @@ async function bootstrap(): Promise<void> {
     if (statProgress) statProgress.textContent = `${pct}%`;
     if (overallBar) overallBar.style.width = `${pct}%`;
     if (statDone) statDone.textContent = String(done);
-    if (statTotal) statTotal.textContent = `/ ${total} CLEARED`;
+    if (statTotal) statTotal.textContent = `/ ${total} complete`;
 
     const upcoming = state.exams
       .filter((e) => e.date >= today)
@@ -2567,20 +2575,20 @@ async function bootstrap(): Promise<void> {
         Math.round((parseIsoDate(upcoming[0].date).getTime() - parseIsoDate(today).getTime()) / 86400000)
       );
       nextCd.textContent = String(diff);
-      cdLabel.textContent = `DAYS TO ${upcoming[0].name.toUpperCase()}`;
+      cdLabel.textContent = `days until ${upcoming[0].name}`;
     } else if (nextCd && cdLabel) {
       nextCd.textContent = '--';
-      cdLabel.textContent = 'NO EXAMS SCHEDULED';
+      cdLabel.textContent = 'No examinations planned';
     }
 
     const todayList = state.tasks.filter((t) => t.date === today);
     const todayCount = $('todayTaskCount');
-    if (todayCount) todayCount.textContent = `${todayList.length} OBJECTIVE${todayList.length === 1 ? '' : 'S'}`;
+    if (todayCount) todayCount.textContent = `${todayList.length ? todayList.length : 'Nothing'}${todayList.length ? ` item${todayList.length === 1 ? '' : 's'}` : ' yet'}`;
 
     const packEl = $('todayPack');
     if (packEl) {
       const packRefs = state.dayMaterials?.[today] ?? [];
-      packEl.innerHTML = packRefs.length ? `<span class="mc-pack-label">TODAY'S PACK</span><div class="mat-chips">${matChipsHtml(packRefs)}</div>` : '';
+      packEl.innerHTML = packRefs.length ? `<span class="mc-pack-label">For today</span><div class="mat-chips">${matChipsHtml(packRefs)}</div>` : '';
       packEl.classList.toggle('hide', !packRefs.length);
     }
 
@@ -2602,7 +2610,7 @@ async function bootstrap(): Promise<void> {
               </div>`
             )
             .join('')
-        : '<p class="small muted mc-empty">Nothing scheduled today.</p>';
+        : '<p class="small muted mc-empty">A quiet day. Nothing is planned.</p>';
 
       todayEl.querySelectorAll<HTMLInputElement>('[data-ctrl-toggle]').forEach((cb) => {
         cb.addEventListener('change', () => {
@@ -2622,8 +2630,8 @@ async function bootstrap(): Promise<void> {
     if (rBar) rBar.style.width = `${pct}%`;
     if (rHint) {
       rHint.textContent = total
-        ? `${done} of ${total} objectives cleared.`
-        : 'Complete your first objective to establish a signal.';
+        ? `${done} of ${total} complete.`
+        : 'Complete your first item and your progress begins.';
     }
   }
 
@@ -2642,7 +2650,7 @@ async function bootstrap(): Promise<void> {
 
     const isPlaying = !audioEl.paused && audioIndex >= 0;
     vinyl?.classList.toggle('playing', isPlaying);
-    if (playBtn) playBtn.textContent = isPlaying ? '⏸ PAUSE' : '▶ PLAY';
+    if (playBtn) playBtn.textContent = isPlaying ? 'Pause' : 'Play';
 
     if (audioIndex >= 0 && audioQueue[audioIndex]) {
       if (titleEl) titleEl.textContent = audioQueue[audioIndex].name;
@@ -2740,13 +2748,13 @@ async function bootstrap(): Promise<void> {
     const name = ($('profileName') as HTMLInputElement | null)?.value.trim() || '';
     const branch = ($('profileBranch') as HTMLSelectElement | null)?.value || '';
     if (!validCallsign(name) || !branch) {
-      showToast('Enter a valid callsign and branch.');
+      showToast('Please add a name and branch.');
       return;
     }
     state.profile = { name, branch, updatedAt: new Date().toISOString() };
     void save();
     updateHeader();
-    showToast('Specialist profile updated.');
+    showToast('Profile saved.');
   });
 
   $('exportData')?.addEventListener('click', () => {
@@ -2758,7 +2766,7 @@ async function bootstrap(): Promise<void> {
     a.download = `hail-mary-backup-${toIsoDate(new Date())}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Mission backup exported.');
+    showToast('Your data has been exported.');
   });
 
   $('importData')?.addEventListener('click', () => $('importFile')?.click());
@@ -2787,14 +2795,14 @@ async function bootstrap(): Promise<void> {
   });
 
   $('localLogoutBtn')?.addEventListener('click', () => {
-    if (!window.confirm('Switch specialist? Your exams, tasks, and archive files will remain on this device.')) {
+    if (!window.confirm('Switch profile? Your examinations, agenda and files stay on this device.')) {
       return;
     }
     showOnboard();
   });
 
   $('resetAll')?.addEventListener('click', async () => {
-    if (!window.confirm('Reset ALL local mission data, exams, tasks, and archive files? This cannot be undone.')) {
+    if (!window.confirm('Erase everything: examinations, agenda and files? This cannot be undone.')) {
       return;
     }
     if (db) await clearAllMissionData(db);
@@ -2803,7 +2811,7 @@ async function bootstrap(): Promise<void> {
     archiveFiles = [];
     renderAll();
     showOnboard();
-    showToast('All local mission data cleared.');
+    showToast('Everything has been erased.');
   });
 
   $('requestPersistBtn')?.addEventListener('click', async () => {

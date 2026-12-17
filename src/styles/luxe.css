@@ -1,0 +1,168 @@
+/* =====================================================================
+   Bespoke finish, loaded last.
+   Serif for anything you read as a title or a value, light spaced
+   capitals for labels, hairlines instead of boxes, generous space.
+   No control-room plates, no heavy weights.
+   ===================================================================== */
+:root {
+  --lx-ivory: #efe6d6;
+  --lx-ivory-soft: #bdb3a2;
+  --lx-ivory-dim: #7d7466;
+  --lx-gold: #e9c08a;
+  --lx-gold-hi: #f6dfba;
+  --lx-line: rgba(233, 192, 138, 0.14);
+  --lx-line-strong: rgba(233, 192, 138, 0.32);
+}
+
+body { font-weight: 300; color: var(--lx-ivory); }
+.small { font-size: 13px; line-height: 1.7; font-weight: 300; }
+.muted { color: var(--lx-ivory-soft); }
+
+/* ---------------------------------------------------------------- labels */
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font: 400 10px var(--sans);
+  letter-spacing: 0.42em;
+  color: var(--lx-gold);
+}
+.kicker::before {
+  content: '';
+  width: 28px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--lx-gold));
+}
+.field {
+  margin-bottom: 4px;
+  font: 400 9.5px var(--sans);
+  letter-spacing: 0.32em;
+  color: var(--lx-ivory-dim);
+}
+.section-head span,
+.pill {
+  font: 400 9.5px var(--sans);
+  letter-spacing: 0.3em;
+  color: var(--lx-ivory-dim);
+}
+
+/* ---------------------------------------------------------------- headings */
+.sub-h,
+.section-head h3,
+.side-card h3,
+.cal-header h3,
+.modal h3 {
+  font: 500 26px / 1.15 var(--serif);
+  letter-spacing: 0.005em;
+  text-transform: none;
+  color: var(--lx-gold-hi);
+}
+.sub-h { margin-bottom: 16px; }
+.section-head { margin-bottom: 22px; align-items: baseline; }
+.cal-header h3 { font: 400 10px var(--sans); letter-spacing: 0.36em; text-transform: uppercase; color: var(--lx-ivory-dim); }
+.page-title { text-shadow: 0 0 40px rgba(255, 190, 110, 0.22); }
+
+/* the header rule: a single fine line of gold that fades, no dots */
+.page-head::after,
+.mc-head::after {
+  height: 1px;
+  bottom: -1px;
+  background: linear-gradient(90deg, var(--lx-line-strong), rgba(233, 192, 138, 0.06) 60%, transparent);
+  -webkit-mask: none;
+  mask: none;
+}
+.page-head,
+.mc-head { border-bottom-color: transparent; }
+
+/* ---------------------------------------------------------------- surfaces */
+.panel {
+  padding: 34px 34px 30px;
+  border-radius: 4px;
+  border: 1px solid var(--lx-line);
+  background: linear-gradient(180deg, rgba(233, 192, 138, 0.03), rgba(233, 192, 138, 0) 38%);
+}
+/* a fine gold edge along the top of every panel */
+.panel::before {
+  content: '';
+  position: absolute;
+  left: 34px;
+  right: 34px;
+  top: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--lx-line-strong), transparent);
+  pointer-events: none;
+}
+.page > .panel + .panel,
+.page > .grid + .panel,
+.page > .panel + .grid { margin-top: 26px; }
+.grid { gap: 26px; }
+.divider { margin: 30px 0; background: linear-gradient(90deg, var(--lx-line), transparent 80%); }
+.day-pack,
+.side-card {
+  border-radius: 4px;
+  border-color: var(--lx-line);
+  background: transparent;
+}
+.modal {
+  padding: 38px;
+  border-radius: 4px;
+  border-color: var(--lx-line-strong);
+  background: #050403;
+}
+
+/* ---------------------------------------------------------------- fields: a single underline */
+.input,
+select {
+  min-height: 46px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--lx-line-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--lx-ivory);
+  font: 400 19px var(--serif);
+  color-scheme: dark;
+}
+.input::placeholder { color: var(--lx-ivory-dim); font-style: italic; }
+.input:focus,
+select:focus {
+  border-color: var(--lx-gold);
+  box-shadow: 0 1px 0 0 var(--lx-gold), 0 12px 18px -16px rgba(255, 190, 110, 0.6);
+  background: transparent;
+}
+.input:focus-visible,
+select:focus-visible { outline: none; }
+select { background-position: calc(100% - 10px) 50%, calc(100% - 5px) 50%; padding-right: 26px; }
+input[type='date'].input,
+input[type='time'].input { font-size: 17px; }
+input[type='file'].input { padding: 10px 0; font: 300 13px var(--sans); }
+.form-grid { gap: 0 30px; }
+.field-wrap { margin-bottom: 20px; }
+
+/* ---------------------------------------------------------------- buttons: lighter, more air */
+.btn,
+.home-bar-btn span,
+.sheet-close,
+.home-undo {
+  font-weight: 500;
+  letter-spacing: 0.24em;
+}
+.btn { min-height: 42px; padding: 0 24px; font-size: 10.5px; }
+
+/* ---------------------------------------------------------------- notices */
+.toast {
+  border-radius: 2px;
+  border-color: var(--lx-line-strong);
+  background: #050403;
+  font: italic 400 17px / 1.4 var(--serif);
+  color: var(--lx-gold-hi);
+  padding: 14px 26px;
+}
+
+/* ---------------------------------------------------------------- the onboarding card */
+.onboard-card h2 { font: 400 54px / 1.02 var(--serif); font-style: italic; }
+.onboard .eyebrow { font: 400 10px var(--sans); letter-spacing: 0.42em; color: var(--lx-gold); }
+
+/* Settings: no control-room grid or scan line behind the title */
+#page-systems .page-head { background: none; -webkit-mask: none; mask: none; overflow: visible; padding: 0 0 22px; }
+#page-systems .page-head::before { content: none; }

@@ -153,7 +153,7 @@ export function answerTarsQuery(
   }
 
   if (q.includes('humour') || q.includes('humor')) {
-    return `Humour is at ${humour}%, honesty at ${honesty}%. Both dials are in Systems if you want less sarcasm.`;
+    return `Humour is at ${humour}%, honesty at ${honesty}%. Both dials are in Settings if you want less sarcasm.`;
   }
 
   if (q.includes('today') || q.includes('focus') || q.includes('brief')) {

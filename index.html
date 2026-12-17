@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#000000">
-<title>PROJECT HAIL MARY — Mission Control</title>
+<title>Project Hail Mary</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
 </head>
@@ -63,7 +63,7 @@
         <button type="button" class="home-bar-btn" data-open="archive" aria-label="Files" title="Files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H10l2 2h5.5A2.5 2.5 0 0 1 20 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/></svg><span>Files</span></button>
         <button type="button" class="home-bar-btn" data-open="music" aria-label="Music" title="Music"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3.5a8.5 8.5 0 0 1 6 2.5"/></svg><span>Music</span></button>
         <button type="button" class="home-bar-btn" data-open="log" aria-label="Progress" title="Progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 16V11M12 16V6M17 16v-3"/></svg><span>Progress</span></button>
-        <button type="button" class="home-bar-btn" data-open="systems" aria-label="Systems" title="Systems"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span>Systems</span></button>
+        <button type="button" class="home-bar-btn" data-open="systems" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span>Settings</span></button>
       </nav>
     </div>
   </section>
@@ -79,23 +79,23 @@
         </div>
         <div class="mc-countdown">
           <b id="nextCountdown">--</b>
-          <span id="countdownLabel">NO EXAMS SCHEDULED</span>
+          <span id="countdownLabel">No examinations planned</span>
         </div>
       </header>
 
       <div class="mc-grid">
         <div class="panel mc-brief">
           <div class="section-head">
-            <h3>Objectives</h3>
-            <span id="todayTaskCount">0 OBJECTIVES</span>
+            <h3>Agenda</h3>
+            <span id="todayTaskCount">Nothing yet</span>
           </div>
           <div class="mc-pack" id="todayPack"></div>
           <div class="mission-list" id="todayMissions"></div>
-          <button class="btn primary mc-add" id="quickAddTask">+ NEW OBJECTIVE</button>
+          <button class="btn primary mc-add" id="quickAddTask">Add to agenda</button>
         </div>
 
         <div class="panel mc-timer">
-          <div class="section-head"><h3>Study timer</h3><span>FOCUS</span></div>
+          <div class="section-head"><h3>Focus session</h3><span>FOCUS</span></div>
           <div class="timer-display" id="studyTimerDisplay">00:00:00</div>
           <div class="form-grid">
             <div class="field-wrap">
@@ -108,12 +108,12 @@
             </div>
           </div>
           <div class="timer-controls">
-            <button class="btn primary" id="timerStartBtn">START</button>
+            <button class="btn primary" id="timerStartBtn">Begin</button>
             <button class="btn" id="timerPauseBtn" disabled>PAUSE</button>
             <button class="btn" id="timerStopBtn" disabled>SAVE</button>
             <button class="btn ghost" id="timerResetBtn">RESET</button>
           </div>
-          <p class="small muted" id="timerStatusLine">Timer idle.</p>
+          <p class="small muted" id="timerStatusLine">Ready when you are.</p>
         </div>
       </div>
     </section>
@@ -122,7 +122,7 @@
     <section class="page" id="page-calendar">
       <header class="page-head">
         <div>
-          <div class="kicker">THE ROUTE TO EXAM DAY</div>
+          <div class="kicker">The season ahead</div>
           <h2 class="page-title">Plan</h2>
         </div>
       </header>
@@ -134,8 +134,8 @@
         <div class="day-board" id="dateGrid"></div>
         <div class="day-pack" id="dayPack">
           <div class="day-pack-head">
-            <div><div class="kicker" id="dayPackKicker">DAY PACK</div><h3 id="dayPackTitle">Today</h3></div>
-            <button class="btn ghost" id="dayPackAttach" type="button">+ ATTACH TO THIS DAY</button>
+            <div><div class="kicker" id="dayPackKicker">This day</div><h3 id="dayPackTitle">Today</h3></div>
+            <button class="btn ghost" id="dayPackAttach" type="button">Attach materials</button>
           </div>
           <div class="mat-chips" id="dayPackDay"></div>
           <div id="dayPackTasks"></div>
@@ -144,28 +144,28 @@
         <div class="divider"></div>
         <div class="form-grid">
           <div class="field-wrap"><label class="field">Selected date</label><input class="input" id="examDateView" readonly placeholder="Choose a date above"></div>
-          <div class="field-wrap"><label class="field">Exam / subject name</label><input class="input" id="examName" placeholder="e.g. Linear Algebra &amp; Data Foundations"></div>
-          <div class="field-wrap"><label class="field">Branch / course (optional)</label><input class="input" id="examCourse" placeholder="e.g. B.Tech ECE"></div>
-          <div class="field-wrap"><label class="field">Exam time (optional)</label><input class="input" id="examTime" placeholder="e.g. 9:30 AM"></div>
+          <div class="field-wrap"><label class="field">Examination</label><input class="input" id="examName" placeholder="e.g. Linear Algebra &amp; Data Foundations"></div>
+          <div class="field-wrap"><label class="field">Course (optional)</label><input class="input" id="examCourse" placeholder="e.g. B.Tech ECE"></div>
+          <div class="field-wrap"><label class="field">Time (optional)</label><input class="input" id="examTime" placeholder="e.g. 9:30 AM"></div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn primary" id="saveExam">SAVE DEPLOYMENT</button>
-          <button class="btn" id="generateProtocolBtn">AUTO-GENERATE STUDY ROUTE</button>
+          <button class="btn primary" id="saveExam">Add examination</button>
+          <button class="btn" id="generateProtocolBtn">Compose my study plan</button>
         </div>
 
         <div class="divider"></div>
         <div class="grid two-col-split">
           <div>
-            <h3 class="sub-h">CONFIRMED DEPLOYMENTS</h3>
+            <h3 class="sub-h">Your examinations</h3>
             <div id="examList"></div>
           </div>
           <div>
-            <h3 class="sub-h">ROUTE PARAMETERS</h3>
+            <h3 class="sub-h">Preparation</h3>
             <div class="form-grid">
-              <div class="field-wrap"><label class="field">Prep start date</label><input type="date" class="input" id="prepStart"></div>
-              <div class="field-wrap"><label class="field">Daily hours</label><input type="number" min="1" max="16" class="input" id="dailyHours" value="6"></div>
+              <div class="field-wrap"><label class="field">Begin preparing on</label><input type="date" class="input" id="prepStart"></div>
+              <div class="field-wrap"><label class="field">Hours each day</label><input type="number" min="1" max="16" class="input" id="dailyHours" value="6"></div>
             </div>
-            <button class="btn" id="regenerate">RECALCULATE ROUTE</button>
+            <button class="btn" id="regenerate">Recompose plan</button>
           </div>
         </div>
       </div>
@@ -175,13 +175,13 @@
     <section class="page" id="page-archive">
       <header class="page-head">
         <div>
-          <div class="kicker">LINKED FOLDER · READ-ONLY</div>
+          <div class="kicker">Your library</div>
           <h2 class="page-title">Files</h2>
         </div>
         <div class="vault-actions">
-          <span class="pill" id="vaultStatus">NO FOLDER LINKED</span>
+          <span class="pill" id="vaultStatus">No folder linked yet</span>
           <button class="btn ghost hide" id="vaultRescanBtn" type="button">RESCAN</button>
-          <button class="btn primary" id="vaultConnectBtn" type="button">LINK FOLDER</button>
+          <button class="btn primary" id="vaultConnectBtn" type="button">Link a folder</button>
         </div>
       </header>
       <input type="file" id="vaultFallbackInput" class="hide" webkitdirectory multiple>
@@ -194,7 +194,7 @@
 
 
       <details class="panel vault-local">
-        <summary>Copies stored inside the app <span id="archiveCountLabel">0 FILES STORED</span></summary>
+        <summary>Kept within the app <span id="archiveCountLabel">None yet</span></summary>
         <div class="form-grid">
           <div class="field-wrap">
             <label class="field">Select file (PDF, DOC/X, PPT/X, TXT, Image, Audio)</label>
@@ -213,13 +213,13 @@
             <input class="input" id="archiveTags" placeholder="e.g. formula, revision">
           </div>
         </div>
-        <button class="btn primary" id="archiveUploadBtn" type="button">STORE IN LOCAL ARCHIVE</button>
+        <button class="btn primary" id="archiveUploadBtn" type="button">Keep in the app</button>
 
         <div class="divider"></div>
         <div class="task-tools">
           <input class="input" id="archiveSearch" placeholder="Search files, subjects, tags...">
           <select id="archiveFilterType">
-            <option value="all">ALL FORMATS</option>
+            <option value="all">All formats</option>
             <option value="pdf">PDF</option>
             <option value="image">IMAGES</option>
             <option value="text">TEXT / NOTES</option>
@@ -235,14 +235,14 @@
     <section class="page" id="page-log">
       <header class="page-head">
         <div>
-          <div class="kicker">OBJECTIVES &amp; SESSIONS</div>
+          <div class="kicker">Your progress</div>
           <h2 class="page-title">Progress</h2>
         </div>
       </header>
       <div class="mc-progress level">
         <div class="mc-progress-top">
-          <span>MISSION COMPLETION</span>
-          <span><b id="statDone">0</b> <i id="statTotal">/ 0 CLEARED</i> · <strong id="statProgress">0%</strong></span>
+          <span>Completion</span>
+          <span><b id="statDone">0</b> <i id="statTotal">/ 0 complete</i> · <strong id="statProgress">0%</strong></span>
         </div>
         <div class="progress-track"><div class="progress-fill" id="overallBar"></div></div>
       </div>
@@ -250,13 +250,13 @@
 
       <div class="panel">
         <div class="task-tools">
-          <input class="input" id="taskSearch" placeholder="Search objectives...">
+          <input class="input" id="taskSearch" placeholder="Search your agenda…">
           <select id="taskFilter">
-            <option value="all">ALL MISSIONS</option>
+            <option value="all">All</option>
             <option value="pending">PENDING</option>
             <option value="done">COMPLETED</option>
           </select>
-          <button class="btn primary" id="openAddTask">+ ADD OBJECTIVE</button>
+          <button class="btn primary" id="openAddTask">Add to agenda</button>
         </div>
         <div id="allTasks"></div>
       </div>
@@ -264,15 +264,15 @@
       <div class="grid two-col-split">
         <div class="panel">
           <div class="section-head">
-            <h3>STUDY SESSION HISTORY</h3>
-            <span id="sessionTotalsBadge">0 MIN TOTAL</span>
+            <h3>Hours studied</h3>
+            <span id="sessionTotalsBadge">0 min</span>
           </div>
           <div id="sessionHistoryList"></div>
         </div>
         <div class="panel">
           <div class="section-head">
-            <h3>SUBJECT BREAKDOWN</h3>
-            <span>RECORDED TIME</span>
+            <h3>By subject</h3>
+            <span>Time recorded</span>
           </div>
           <div id="subjectStatsList"></div>
         </div>
@@ -283,7 +283,7 @@
     <section class="page" id="page-music">
       <header class="page-head">
         <div>
-          <div class="kicker">ONBOARD AUDIO</div>
+          <div class="kicker">Listening</div>
           <h2 class="page-title">Music</h2>
         </div>
       </header>
@@ -346,15 +346,15 @@
               <div class="vinyl-disc" id="vinylDisc" aria-hidden="true">
                 <div class="vinyl-grooves"></div>
                 <div class="vinyl-label">
-                  <span>HAIL MARY</span>
+                  <span>Collection</span>
                   <small>AUDIO</small>
                 </div>
                 <div class="vinyl-spindle"></div>
               </div>
             </div>
             <div class="music-controls-panel">
-              <div class="kicker">LOCAL FILES · OFFLINE</div>
-              <h3 id="trackTitle" class="track-title">NO TRACK LOADED</h3>
+              <div class="kicker">On this device</div>
+              <h3 id="trackTitle" class="track-title">Nothing loaded</h3>
               <p class="small muted" id="trackMeta">Select local audio files from your device to build an offline queue.</p>
 
               <div class="audio-seek-row">
@@ -364,23 +364,23 @@
               </div>
 
               <div class="audio-btn-row">
-                <button class="btn" id="audioPrevBtn" type="button">⏮ PREV</button>
-                <button class="btn primary" id="audioPlayPauseBtn" type="button">▶ PLAY</button>
-                <button class="btn" id="audioNextBtn" type="button">NEXT ⏭</button>
+                <button class="btn" id="audioPrevBtn" type="button">Previous</button>
+                <button class="btn primary" id="audioPlayPauseBtn" type="button">Play</button>
+                <button class="btn" id="audioNextBtn" type="button">Next</button>
                 <label class="small muted" style="display:flex;align-items:center;gap:6px;margin-left:auto">
-                  VOL <input type="range" id="audioVolume" min="0" max="1" step="0.05" value="0.8" style="width:80px">
+                  Volume <input type="range" id="audioVolume" min="0" max="1" step="0.05" value="0.8" style="width:80px">
                 </label>
               </div>
 
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-                <label class="btn" for="localAudioInput" style="cursor:pointer">+ ADD LOCAL AUDIO</label>
+                <label class="btn" for="localAudioInput" style="cursor:pointer">Add music</label>
                 <input type="file" id="localAudioInput" accept="audio/*" multiple class="hide">
               </div>
             </div>
           </div>
 
           <div class="divider"></div>
-          <h3 class="sub-h">OFFLINE QUEUE</h3>
+          <h3 class="sub-h">Up next</h3>
           <div id="audioQueueList"></div>
         </div>
 
@@ -391,16 +391,16 @@
     <section class="page" id="page-systems">
       <header class="page-head">
         <div>
-          <div class="kicker">PROFILE · DATA · DEVICE · COMPANION</div>
-          <h2 class="page-title">Systems</h2>
+          <div class="kicker">Your preferences</div>
+          <h2 class="page-title">Settings</h2>
         </div>
       </header>
 
       <div class="grid main-grid">
         <div class="panel">
-          <h3 class="sub-h">SPECIALIST PROFILE</h3>
+          <h3 class="sub-h">Your profile</h3>
           <div class="form-grid">
-            <div class="field-wrap"><label class="field">Callsign</label><input class="input" id="profileName" maxlength="16" autocomplete="nickname"></div>
+            <div class="field-wrap"><label class="field">Name</label><input class="input" id="profileName" maxlength="16" autocomplete="nickname"></div>
             <div class="field-wrap">
               <label class="field">B.Tech branch</label>
               <select id="profileBranch">
@@ -416,26 +416,26 @@
               </select>
             </div>
           </div>
-          <button class="btn" id="saveProfile">SAVE PROFILE</button>
+          <button class="btn" id="saveProfile">Save profile</button>
 
           <div class="divider"></div>
-          <h3 class="sub-h">LOCAL BACKUP &amp; RESTORATION</h3>
-          <p class="small muted">Profile, exams, objectives and sessions as one JSON file.</p>
+          <h3 class="sub-h">Backup</h3>
+          <p class="small muted">Your profile, examinations, agenda and sessions, kept as a single file.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn primary" id="exportData">EXPORT MISSION DATA</button>
-            <button class="btn" id="importData">IMPORT BACKUP</button>
+            <button class="btn primary" id="exportData">Export my data</button>
+            <button class="btn" id="importData">Restore a backup</button>
             <input type="file" id="importFile" accept="application/json" class="hide">
           </div>
 
           <div class="divider"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn ghost" id="localLogoutBtn">SWITCH SPECIALIST (KEEP DATA)</button>
-            <button class="btn ghost" id="resetAll">RESET ALL LOCAL DATA</button>
+            <button class="btn ghost" id="localLogoutBtn">Switch profile</button>
+            <button class="btn ghost" id="resetAll">Erase everything</button>
           </div>
         </div>
 
         <div class="panel companion-card">
-          <div class="section-head"><h3>Companion</h3><span id="companionTag">ON-DEVICE · NO AI SERVICE</span></div>
+          <div class="section-head"><h3>Companion</h3><span id="companionTag">Private to this device</span></div>
           <div class="dial">
             <label for="tarsHumourSlider">Humour</label>
             <input type="range" id="tarsHumourSlider" min="0" max="100" step="5" value="65">
@@ -447,23 +447,22 @@
             <b id="tarsHonestyVal">90%</b>
           </div>
           <div class="companion-row">
-            <button class="btn ghost" id="atlasVoiceOut" type="button" aria-pressed="true">VOICE ON</button>
+            <button class="btn ghost" id="atlasVoiceOut" type="button" aria-pressed="true">Voice on</button>
             <small class="muted" id="voiceStatus">VOICE STANDBY</small>
           </div>
           <p class="small muted">He understands plain commands typed or spoken in the line under him. Type <b>help</b> to see them all.</p>
         </div>
 
         <div class="panel side-card">
-          <h3>LOCAL STORAGE STATUS</h3>
-          <p class="small muted" id="storageStatus">IndexedDB storage initialising…</p>
+          <h3>Storage</h3>
+          <p class="small muted" id="storageStatus">Preparing storage…</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-            <button class="btn ghost" id="requestPersistBtn" type="button">REQUEST PERSISTENT STORAGE</button>
+            <button class="btn ghost" id="requestPersistBtn" type="button">Protect my data</button>
           </div>
-          <div class="pill" style="margin-top:12px;display:inline-block" id="pwaStatusPill">OFFLINE-FIRST PWA · INDEXEDDB</div>
 
           <div class="divider"></div>
-          <h3>DEVICE SYNC</h3>
-          <p class="small muted">Phone ↔ laptop sync isn't built yet. Use Export / Import to move data. No cloud, no telemetry.</p>
+          <h3>Other devices</h3>
+          <p class="small muted">To move to another device, export your data here and restore it there. Nothing ever leaves this device on its own.</p>
         </div>
       </div>
     </section>
@@ -487,20 +486,17 @@
         <div class="brandmark" aria-hidden="true"><span></span></div>
         <div>
           <strong>PROJECT HAIL MARY</strong>
-          <small>MISSION CONTROL / PILOT REGISTRATION</small>
         </div>
       </div>
-      <span class="status">SYSTEM ONLINE</span>
     </header>
     <div class="onboard">
-      <div class="kicker">// IDENTIFICATION REQUIRED — STEP 01</div>
       <div class="panel onboard-card">
-        <div class="eyebrow">WELCOME ABOARD</div>
-        <h2>Identify<br>yourself, pilot.</h2>
+        <div class="eyebrow">Welcome</div>
+        <h2>May we have<br>your name?</h2>
         <p class="small muted">Stored only on this device.</p>
         <div class="form-grid" style="margin-top:22px">
           <div class="field-wrap">
-            <label class="field">Callsign *</label>
+            <label class="field">Name *</label>
             <input class="input" id="obName" placeholder="e.g. NOVA_07" maxlength="16" minlength="3" autocomplete="nickname" spellcheck="false">
             <small class="muted small">3–16 characters · letters, numbers, _ or - · must start with a letter.</small>
           </div>
@@ -521,7 +517,7 @@
         </div>
         <p id="profileError" class="small" style="color:var(--red);display:none;margin-top:8px"></p>
         <div class="onboard-actions onboard-actions-end">
-          <button class="btn primary" id="obContinue" type="button">INITIALISE PROFILE ↗</button>
+          <button class="btn primary" id="obContinue" type="button">Begin</button>
         </div>
       </div>
     </div>
@@ -533,13 +529,13 @@
 <!-- ==================== ADD OBJECTIVE MODAL ==================== -->
 <div class="modal-back" id="taskModal">
   <div class="modal">
-    <h3>ADD MISSION OBJECTIVE</h3>
-    <div class="field-wrap"><label class="field">Objective</label><input class="input" id="newTaskTitle" placeholder="e.g. Solve 15 eigenvalue problems"></div>
+    <h3>Add to agenda</h3>
+    <div class="field-wrap"><label class="field">What to study</label><input class="input" id="newTaskTitle" placeholder="e.g. Fifteen eigenvalue problems"></div>
     <div class="form-grid">
       <div class="field-wrap"><label class="field">Subject</label><input class="input" id="newTaskSubject" placeholder="Subject / general"></div>
       <div class="field-wrap"><label class="field">Due date</label><input type="date" class="input" id="newTaskDate"></div>
-      <div class="field-wrap"><label class="field">Stage</label><select id="newTaskStage"><option>Exploration</option><option>Systems Testing</option><option>Final Countdown</option><option>Deployment</option><option>Custom</option></select></div>
-      <div class="field-wrap"><label class="field">Estimated minutes</label><input type="number" class="input" id="newTaskMins" value="45" min="5"></div>
+      <div class="field-wrap"><label class="field">Stage</label><select id="newTaskStage"><option value="Exploration">First reading</option><option value="Systems Testing">Practice</option><option value="Final Countdown">Final revision</option><option value="Deployment">Examination day</option><option value="Custom">Other</option></select></div>
+      <div class="field-wrap"><label class="field">Minutes</label><input type="number" class="input" id="newTaskMins" value="45" min="5"></div>
     </div>
     <div class="field-wrap">
       <label class="field">Study material</label>
@@ -548,7 +544,7 @@
     </div>
     <div class="modal-actions">
       <button class="btn ghost" id="cancelTask">CANCEL</button>
-      <button class="btn primary" id="saveTask">ADD OBJECTIVE</button>
+      <button class="btn primary" id="saveTask">Add</button>
     </div>
   </div>
 </div>
@@ -569,9 +565,9 @@
 
   <div class="panel hide reader-sheet" id="pdfReaderPanel" role="dialog" aria-label="PDF reader">
     <div class="section-head">
-      <h3 id="pdfReaderTitle">PDF READER</h3>
+      <h3 id="pdfReaderTitle">Reading</h3>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span class="pill" id="pdfReadingTimerBadge">PDF TIMER: 00:00</span>
+        <span class="pill" id="pdfReadingTimerBadge">Reading time 00:00</span>
         <button class="btn ghost" id="pdfTimerToggle" type="button">PAUSE TIMER</button>
         <button class="btn ghost" id="pdfFullscreenBtn" type="button">FULLSCREEN</button>
         <button class="btn ghost" id="pdfCloseBtn" type="button">CLOSE</button>
