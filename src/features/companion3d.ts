@@ -1,10 +1,11 @@
 /**
  * ATLAS — original onboard companion unit, rendered in real-time 3D (Three.js).
  *
- * Design: a hovering column of four armoured, chamfered square modules joined by
- * exposed rotary couplings. The top module carries a wrap-around optical sensor
- * band; the second module carries two hinged side fins that deploy while briefing.
- * A ventral thruster ring keeps the unit aloft above a soft contact shadow.
+ * Design: a small hovering robot. White glazed-ceramic spherical body with a
+ * graphite equator band and a soft cyan status belt; a hemispherical dome head
+ * on a short neck; two huge glossy lens eyes with warm amber irises that track
+ * the cursor, blink, squint and widen; a springy antenna with an amber bulb;
+ * small graphite ear discs; a ventral thruster ring keeps it aloft.
  *
  * One WebGL renderer is shared and its canvas is re-parented between hosts
  * (dock, expanded bay, one-time introduction) so there is only ever one GPU context.
@@ -12,391 +13,444 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export type CompanionState = 'idle' | 'moving' | 'briefing' | 'speaking' | 'listening' | 'transform';
 export type CompanionMode = 'dock' | 'bay' | 'intro';
+
+/** Clickable parts, passed to onModuleClick. */
+export const PART = { BODY: 0, HEAD: 1, EYES: 2, ANTENNA: 3 } as const;
 
 export interface CompanionController {
   readonly supported: boolean;
   attach: (host: HTMLElement, mode: CompanionMode) => void;
   setState: (state: CompanionState, durationMs?: number) => void;
   getState: () => CompanionState;
-  /** Push a short speech "syllable" pulse into the optical band. */
+  /** Push a short speech "syllable" pulse (eyes + belt light react). */
   pulse: (strength?: number) => void;
-  poke: (moduleIndex: number) => void;
-  onModuleClick: (cb: (moduleIndex: number) => void) => void;
+  /** Happy reaction to a tap on a part. */
+  poke: (part: number) => void;
+  onModuleClick: (cb: (part: number) => void) => void;
   onStateChange: (cb: (state: CompanionState) => void) => void;
   destroy: () => void;
 }
 
-const MOD_W = 0.62;
-const MOD_H = 0.4;
-const GAP = 0.075;
-const HOVER = 0.42;
-const SENSOR = new THREE.Color('#9fe6ff');
+const BODY_R = 0.46;
+const HEAD_R = 0.44;
+const HOVER = 0.36;
+const BODY_Y = HOVER + BODY_R;
+const NECK_H = 0.07;
+const HEAD_Y = BODY_Y + BODY_R + NECK_H - 0.02;
+const EYE_R = 0.135;
+const AMBER = new THREE.Color('#ffb347');
+const CYAN = new THREE.Color('#8fe3ff');
 const THRUST = new THREE.Color('#7cc4ff');
 
 /* ------------------------------------------------------------------ */
-/* Procedural surface textures (panel seams, rivets, stencils, wear)   */
+/* Procedural glazed-ceramic shell texture (seams, fasteners, decals)  */
 /* ------------------------------------------------------------------ */
-function makeHullTextures(label: string, serial: string, seed: number) {
-  const S = 512;
+function makeCeramicTextures(kind: 'body' | 'head') {
+  const W = 1024;
+  const H = 512;
   const color = document.createElement('canvas');
   const rough = document.createElement('canvas');
   const bump = document.createElement('canvas');
   [color, rough, bump].forEach((c) => {
-    c.width = S;
-    c.height = S;
+    c.width = W;
+    c.height = H;
   });
   const cc = color.getContext('2d')!;
   const rc = rough.getContext('2d')!;
   const bc = bump.getContext('2d')!;
-
-  let s = seed * 9301 + 49297;
+  let seed = kind === 'body' ? 11 : 29;
   const rnd = () => {
-    s = (s * 9301 + 49297) % 233280;
-    return s / 233280;
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
   };
 
-  // Base: anodised graphite with fine horizontal brushing
-  cc.fillStyle = '#5d6168';
-  cc.fillRect(0, 0, S, S);
-  rc.fillStyle = '#7a7a7a';
-  rc.fillRect(0, 0, S, S);
+  cc.fillStyle = '#f1efe9';
+  cc.fillRect(0, 0, W, H);
+  rc.fillStyle = '#4a4a4a';
+  rc.fillRect(0, 0, W, H);
   bc.fillStyle = '#808080';
-  bc.fillRect(0, 0, S, S);
+  bc.fillRect(0, 0, W, H);
 
-  for (let i = 0; i < 2600; i++) {
-    const y = rnd() * S;
-    const x = rnd() * S;
-    const len = 20 + rnd() * 160;
-    const a = 0.03 + rnd() * 0.05;
-    const light = rnd() > 0.5;
-    cc.strokeStyle = light ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
-    cc.lineWidth = 0.6 + rnd() * 0.8;
-    cc.beginPath();
-    cc.moveTo(x, y);
-    cc.lineTo(x + len, y + (rnd() - 0.5) * 1.2);
-    cc.stroke();
-    rc.strokeStyle = light ? `rgba(90,90,90,${a * 3})` : `rgba(160,160,160,${a * 3})`;
-    rc.beginPath();
-    rc.moveTo(x, y);
-    rc.lineTo(x + len, y);
-    rc.stroke();
-  }
-
-  // Large-scale wear / tonal variation
-  for (let i = 0; i < 40; i++) {
-    const x = rnd() * S;
-    const y = rnd() * S;
-    const r = 30 + rnd() * 120;
+  // Subtle tonal variation + micro speckle (real ceramic is never flat white)
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * W;
+    const y = rnd() * H;
+    const r = 40 + rnd() * 160;
     const g = cc.createRadialGradient(x, y, 0, x, y, r);
-    const tone = rnd() > 0.5 ? '255,245,230' : '0,0,0';
-    g.addColorStop(0, `rgba(${tone},${0.05 + rnd() * 0.05})`);
-    g.addColorStop(1, `rgba(${tone},0)`);
+    const warm = rnd() > 0.5;
+    g.addColorStop(0, warm ? 'rgba(236,226,208,0.35)' : 'rgba(255,255,255,0.4)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
     cc.fillStyle = g;
-    cc.fillRect(0, 0, S, S);
+    cc.fillRect(0, 0, W, H);
+  }
+  for (let i = 0; i < 2500; i++) {
+    cc.fillStyle = `rgba(120,115,105,${rnd() * 0.08})`;
+    cc.fillRect(rnd() * W, rnd() * H, 1, 1);
+    rc.fillStyle = `rgba(${rnd() > 0.5 ? 90 : 50},${rnd() > 0.5 ? 90 : 50},${rnd() > 0.5 ? 90 : 50},0.35)`;
+    rc.fillRect(rnd() * W, rnd() * H, 2, 2);
   }
 
-  // Panel seams: one access hatch + horizontal service seam
-  const seam = (x: number, y: number, w: number, h: number) => {
-    cc.strokeStyle = 'rgba(8,9,11,0.85)';
-    cc.lineWidth = 3;
-    cc.strokeRect(x, y, w, h);
-    cc.strokeStyle = 'rgba(255,255,255,0.10)';
-    cc.lineWidth = 1;
-    cc.strokeRect(x + 2, y + 2, w, h);
-    bc.strokeStyle = '#303030';
-    bc.lineWidth = 4;
-    bc.strokeRect(x, y, w, h);
-    rc.strokeStyle = '#d0d0d0';
-    rc.lineWidth = 3;
-    rc.strokeRect(x, y, w, h);
+  const seamH = (y: number) => {
+    cc.fillStyle = 'rgba(70,68,64,0.55)';
+    cc.fillRect(0, y, W, 2);
+    cc.fillStyle = 'rgba(255,255,255,0.7)';
+    cc.fillRect(0, y + 2, W, 1);
+    bc.fillStyle = '#2a2a2a';
+    bc.fillRect(0, y - 1, W, 4);
+    rc.fillStyle = '#9a9a9a';
+    rc.fillRect(0, y, W, 3);
   };
-  seam(36, 40, S - 72, S - 80);
-  seam(70 + rnd() * 30, 110, 150, 120);
-  cc.fillStyle = 'rgba(8,9,11,0.8)';
-  cc.fillRect(36, S * 0.78, S - 72, 3);
-  bc.fillStyle = '#383838';
-  bc.fillRect(36, S * 0.78, S - 72, 4);
-
-  // Rivets / fasteners
-  const rivet = (x: number, y: number) => {
+  const seamV = (x: number, y0: number, y1: number) => {
+    cc.fillStyle = 'rgba(70,68,64,0.5)';
+    cc.fillRect(x, y0, 2, y1 - y0);
+    cc.fillStyle = 'rgba(255,255,255,0.7)';
+    cc.fillRect(x + 2, y0, 1, y1 - y0);
+    bc.fillStyle = '#2a2a2a';
+    bc.fillRect(x - 1, y0, 4, y1 - y0);
+  };
+  const screw = (x: number, y: number) => {
     const g = cc.createRadialGradient(x - 1, y - 1, 0, x, y, 5);
-    g.addColorStop(0, 'rgba(230,232,236,0.9)');
-    g.addColorStop(0.6, 'rgba(90,94,100,0.9)');
-    g.addColorStop(1, 'rgba(10,10,12,0.9)');
+    g.addColorStop(0, '#d9d6cf');
+    g.addColorStop(0.7, '#8a8780');
+    g.addColorStop(1, '#55524c');
     cc.fillStyle = g;
     cc.beginPath();
-    cc.arc(x, y, 5, 0, Math.PI * 2);
+    cc.arc(x, y, 4.5, 0, Math.PI * 2);
     cc.fill();
-    bc.fillStyle = '#c8c8c8';
-    bc.beginPath();
-    bc.arc(x, y, 5, 0, Math.PI * 2);
-    bc.fill();
-    rc.fillStyle = '#3a3a3a';
-    rc.beginPath();
-    rc.arc(x, y, 5, 0, Math.PI * 2);
-    rc.fill();
-  };
-  for (let i = 0; i < 6; i++) {
-    rivet(56 + i * ((S - 112) / 5), 58);
-    rivet(56 + i * ((S - 112) / 5), S - 58);
-  }
-
-  // Stencil markings
-  cc.font = '600 30px "Barlow Condensed", Arial Narrow, sans-serif';
-  cc.fillStyle = 'rgba(226,222,210,0.78)';
-  cc.fillText(label, 268, 160);
-  cc.font = '500 18px "DM Mono", monospace';
-  cc.fillStyle = 'rgba(226,222,210,0.55)';
-  cc.fillText(serial, 268, 188);
-
-  // Hazard chevrons on service seam
-  cc.save();
-  cc.beginPath();
-  cc.rect(300, S * 0.78 + 14, 150, 22);
-  cc.clip();
-  for (let x = 280; x < 470; x += 22) {
-    cc.fillStyle = 'rgba(214,150,60,0.75)';
+    cc.strokeStyle = 'rgba(40,38,35,0.7)';
+    cc.lineWidth = 1;
     cc.beginPath();
-    cc.moveTo(x, S * 0.78 + 36);
-    cc.lineTo(x + 11, S * 0.78 + 14);
-    cc.lineTo(x + 22, S * 0.78 + 14);
-    cc.lineTo(x + 11, S * 0.78 + 36);
-    cc.fill();
-  }
-  cc.restore();
+    cc.moveTo(x - 3, y);
+    cc.lineTo(x + 3, y);
+    cc.stroke();
+    bc.fillStyle = '#b0b0b0';
+    bc.beginPath();
+    bc.arc(x, y, 4.5, 0, Math.PI * 2);
+    bc.fill();
+  };
 
-  // Grime in the seams
-  for (let i = 0; i < 900; i++) {
-    cc.fillStyle = `rgba(20,16,12,${rnd() * 0.12})`;
-    cc.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
+  if (kind === 'body') {
+    // Panel seams: two latitude seams + four gore seams
+    seamH(H * 0.3);
+    seamH(H * 0.7);
+    for (let k = 0; k < 4; k++) seamV((k / 4) * W + W / 8, H * 0.3, H * 0.7);
+    for (let k = 0; k < 8; k++) {
+      screw((k / 8) * W + 24, H * 0.3 + 12);
+      screw((k / 8) * W + 24, H * 0.7 - 12);
+    }
+    // Stencils
+    cc.font = '600 34px "Barlow Condensed", Arial Narrow, sans-serif';
+    cc.fillStyle = 'rgba(40,42,46,0.8)';
+    cc.fillText('ATLAS', W * 0.47, H * 0.42);
+    cc.font = '500 16px "DM Mono", monospace';
+    cc.fillStyle = 'rgba(40,42,46,0.6)';
+    cc.fillText('UNIT 04 · HM-26', W * 0.47, H * 0.42 + 22);
+    // Small amber caution tab
+    cc.fillStyle = 'rgba(224,150,60,0.85)';
+    cc.fillRect(W * 0.72, H * 0.36, 46, 10);
+    // Lower hatch outline
+    cc.strokeStyle = 'rgba(70,68,64,0.5)';
+    cc.lineWidth = 2;
+    cc.strokeRect(W * 0.2, H * 0.74, 120, 54);
+    bc.strokeStyle = '#2a2a2a';
+    bc.lineWidth = 3;
+    bc.strokeRect(W * 0.2, H * 0.74, 120, 54);
+  } else {
+    // Head: one brow seam and a crown seam
+    seamH(H * 0.18);
+    seamH(H * 0.42);
+    for (let k = 0; k < 6; k++) screw((k / 6) * W + 40, H * 0.42 + 12);
+    cc.font = '500 14px "DM Mono", monospace';
+    cc.fillStyle = 'rgba(40,42,46,0.55)';
+    cc.fillText('OPTICS // DO NOT TOUCH (TOUCH OK)', W * 0.55, H * 0.36);
   }
 
   const mk = (c: HTMLCanvasElement, srgb: boolean) => {
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = 8;
+    t.wrapS = THREE.RepeatWrapping;
     return t;
   };
   return { map: mk(color, true), roughnessMap: mk(rough, false), bumpMap: mk(bump, false) };
 }
 
 /* ------------------------------------------------------------------ */
-/* Build the unit                                                      */
+/* Build the robot                                                     */
 /* ------------------------------------------------------------------ */
-interface ModuleRig {
-  group: THREE.Group;
-  shell: THREE.Mesh;
-  mat: THREE.MeshPhysicalMaterial;
-  baseY: number;
-  cur: { y: number; rot: number; tx: number; tz: number };
-  spin: number; // accumulated quarter-turn offset (square symmetry)
-  pokeT: number;
+interface EyeRig {
+  group: THREE.Group; // oriented on the dome, +Z outward
+  lid: THREE.Group; // squashes vertically to blink / squint
+  iris: THREE.Group; // moves to look around
+  irisMat: THREE.MeshStandardMaterial;
+  side: number;
 }
 
-function buildUnit() {
+function buildRobot() {
   const root = new THREE.Group();
-  const unit = new THREE.Group();
-  root.add(unit);
+  const bot = new THREE.Group(); // hover + lean
+  root.add(bot);
 
-  const modules: ModuleRig[] = [];
-  const labels = [
-    ['ATLAS', 'PROPULSION  M-01'],
-    ['ATLAS', 'ARM BAY  M-02'],
-    ['ATLAS', 'CORE  M-03'],
-    ['ATLAS', 'OPTICS  M-04'],
-  ];
-  const shellGeo = new RoundedBoxGeometry(MOD_W, MOD_H, MOD_W, 4, 0.035);
-
-  for (let i = 0; i < 4; i++) {
-    const g = new THREE.Group();
-    const tex = makeHullTextures(labels[i][0], labels[i][1], i + 3);
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: i % 2 === 0 ? new THREE.Color('#c9ccd2') : new THREE.Color('#b3b6bc'),
+  const bodyTex = makeCeramicTextures('body');
+  const headTex = makeCeramicTextures('head');
+  const ceramic = (tex: ReturnType<typeof makeCeramicTextures>) =>
+    new THREE.MeshPhysicalMaterial({
+      color: '#ffffff',
       map: tex.map,
       roughnessMap: tex.roughnessMap,
       bumpMap: tex.bumpMap,
-      bumpScale: 1.6,
-      metalness: 0.88,
-      roughness: 0.5,
-      clearcoat: 0.25,
-      clearcoatRoughness: 0.45,
-      envMapIntensity: 1.1,
-      emissive: SENSOR.clone(),
+      bumpScale: 1.2,
+      roughness: 0.42,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+      sheen: 0.25,
+      sheenColor: new THREE.Color('#fff6ea'),
+      emissive: CYAN.clone(),
       emissiveIntensity: 0,
     });
-    const shell = new THREE.Mesh(shellGeo, mat);
-    shell.castShadow = true;
-    shell.receiveShadow = true;
-    shell.userData.moduleIndex = i;
-    g.add(shell);
+  const graphite = new THREE.MeshPhysicalMaterial({ color: '#25282d', metalness: 0.75, roughness: 0.35, clearcoat: 0.6 });
+  const darkGloss = new THREE.MeshPhysicalMaterial({ color: '#07090c', metalness: 0.2, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });
 
-    // Recessed dark grille on the back face
-    const grille = new THREE.Mesh(
-      new THREE.BoxGeometry(MOD_W * 0.5, MOD_H * 0.38, 0.01),
-      new THREE.MeshStandardMaterial({ color: '#0c0d10', metalness: 0.6, roughness: 0.7 })
-    );
-    grille.position.set(0, -0.02, -MOD_W / 2 - 0.002);
-    g.add(grille);
-    for (let k = 0; k < 6; k++) {
-      const slat = new THREE.Mesh(
-        new THREE.BoxGeometry(MOD_W * 0.48, 0.008, 0.012),
-        new THREE.MeshStandardMaterial({ color: '#4a4e56', metalness: 0.9, roughness: 0.4 })
-      );
-      slat.position.set(0, -0.085 + k * 0.03, -MOD_W / 2 - 0.006);
-      g.add(slat);
-    }
+  /* ---- Body ---- */
+  const bodySpin = new THREE.Group(); // rotates around Y for the "spin" reaction
+  bodySpin.position.y = BODY_Y;
+  bot.add(bodySpin);
+  const bodyMat = ceramic(bodyTex);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(BODY_R, 96, 64), bodyMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  body.userData.part = PART.BODY;
+  bodySpin.add(body);
 
-    const baseY = HOVER + MOD_H / 2 + i * (MOD_H + GAP);
-    g.position.y = baseY;
-    unit.add(g);
-    modules.push({ group: g, shell, mat, baseY, cur: { y: 0, rot: 0, tx: 0, tz: 0 }, spin: 0, pokeT: -1 });
+  // Graphite equator band with a soft cyan status belt
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(BODY_R * 1.006, BODY_R * 1.006, 0.085, 96, 1, true), graphite);
+  bodySpin.add(band);
+  const beltMat = new THREE.MeshStandardMaterial({ color: '#031018', emissive: CYAN.clone(), emissiveIntensity: 1.4 });
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(BODY_R * 1.012, 0.008, 8, 128), beltMat);
+  belt.rotation.x = Math.PI / 2;
+  bodySpin.add(belt);
+  // Vent slots on the band
+  for (let k = 0; k < 10; k++) {
+    const a = (k / 10) * Math.PI * 2;
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.014, 0.012), darkGloss);
+    slot.position.set(Math.sin(a) * BODY_R * 1.01, 0.026, Math.cos(a) * BODY_R * 1.01);
+    slot.rotation.y = a;
+    bodySpin.add(slot);
   }
 
-  // Rotary couplings between modules (exposed machinery)
-  const couplingMat = new THREE.MeshPhysicalMaterial({ color: '#1b1d22', metalness: 0.95, roughness: 0.32 });
-  const brassMat = new THREE.MeshPhysicalMaterial({ color: '#8a6b3c', metalness: 1, roughness: 0.38 });
-  const couplings: THREE.Group[] = [];
-  for (let i = 0; i < 3; i++) {
-    const c = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, GAP + 0.05, 32), couplingMat);
-    core.castShadow = true;
-    c.add(core);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.012, 10, 48), brassMat);
-    ring.rotation.x = Math.PI / 2;
-    c.add(ring);
-    for (let k = 0; k < 8; k++) {
-      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, GAP * 0.7, 8), brassMat);
-      const a = (k / 8) * Math.PI * 2;
-      bolt.position.set(Math.cos(a) * 0.205, 0, Math.sin(a) * 0.205);
-      c.add(bolt);
-    }
-    unit.add(c);
-    couplings.push(c);
-  }
-
-  // Optical sensor band (top module), wraps all four faces
-  const bandMat = new THREE.MeshStandardMaterial({
-    color: '#0a1a20',
-    emissive: SENSOR.clone(),
-    emissiveIntensity: 2.2,
-    metalness: 0.2,
-    roughness: 0.2,
-  });
-  const bandHousing = new THREE.MeshPhysicalMaterial({ color: '#090a0c', metalness: 0.7, roughness: 0.25, clearcoat: 1 });
-  const top = modules[3].group;
-  for (let f = 0; f < 4; f++) {
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(MOD_W * 0.84, 0.07, 0.014), bandHousing);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(MOD_W * 0.8, 0.026, 0.016), bandMat);
-    const a = (f * Math.PI) / 2;
-    const off = MOD_W / 2 + 0.004;
-    housing.position.set(Math.sin(a) * off, 0.07, Math.cos(a) * off);
-    strip.position.set(Math.sin(a) * (off + 0.002), 0.07, Math.cos(a) * (off + 0.002));
-    housing.rotation.y = a;
-    strip.rotation.y = a;
-    top.add(housing, strip);
-  }
-  const sensorLight = new THREE.PointLight(SENSOR, 0.6, 1.4, 2);
-  sensorLight.position.set(0, 0.07, MOD_W / 2 + 0.12);
-  top.add(sensorLight);
-
-  // Hinged side fins on module 2 (deploy while briefing)
-  const finMat = new THREE.MeshPhysicalMaterial({ color: '#9fa3aa', metalness: 0.9, roughness: 0.38, clearcoat: 0.3 });
-  const fins: THREE.Group[] = [];
-  for (const side of [-1, 1]) {
-    const hinge = new THREE.Group();
-    hinge.position.set(side * (MOD_W / 2 + 0.006), 0, -MOD_W / 2 + 0.03);
-    const fin = new THREE.Mesh(new RoundedBoxGeometry(0.018, MOD_H * 0.82, MOD_W * 0.86, 2, 0.006), finMat);
-    fin.position.set(side * 0.012, 0, MOD_W * 0.43);
-    fin.castShadow = true;
-    hinge.add(fin);
-    const lamp = new THREE.Mesh(
-      new THREE.BoxGeometry(0.006, 0.012, MOD_W * 0.6),
-      new THREE.MeshStandardMaterial({ color: '#000', emissive: new THREE.Color('#ffb25c'), emissiveIntensity: 1.6 })
-    );
-    lamp.position.set(side * 0.024, MOD_H * 0.3, MOD_W * 0.43);
-    hinge.add(lamp);
-    modules[1].group.add(hinge);
-    hinge.userData.side = side;
-    fins.push(hinge);
-  }
-
-  // Ventral thruster ring
-  const thrusterMat = new THREE.MeshStandardMaterial({
-    color: '#000',
-    emissive: THRUST.clone(),
-    emissiveIntensity: 2.4,
-  });
-  const thruster = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 12, 48), thrusterMat);
+  // Ventral thruster ring + glow
+  const thrusterMat = new THREE.MeshStandardMaterial({ color: '#000', emissive: THRUST.clone(), emissiveIntensity: 2 });
+  const thruster = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.014, 12, 48), thrusterMat);
   thruster.rotation.x = Math.PI / 2;
-  thruster.position.y = -MOD_H / 2 - 0.006;
-  modules[0].group.add(thruster);
-  const nozzle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.13, 0.16, 0.03, 32),
-    new THREE.MeshPhysicalMaterial({ color: '#15161a', metalness: 0.9, roughness: 0.4 })
-  );
-  nozzle.position.y = -MOD_H / 2 - 0.012;
-  modules[0].group.add(nozzle);
-  const thrustLight = new THREE.PointLight(THRUST, 1.2, 1.6, 2);
-  thrustLight.position.y = -MOD_H / 2 - 0.12;
-  modules[0].group.add(thrustLight);
+  thruster.position.y = BODY_Y - BODY_R + 0.012;
+  bot.add(thruster);
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.03, 32), graphite);
+  nozzle.position.y = BODY_Y - BODY_R + 0.02;
+  bot.add(nozzle);
+  const thrustLight = new THREE.PointLight(THRUST, 1, 1.4, 2);
+  thrustLight.position.y = BODY_Y - BODY_R - 0.1;
+  bot.add(thrustLight);
 
-  // Additive glow plume (sprite)
   const plumeCanvas = document.createElement('canvas');
   plumeCanvas.width = plumeCanvas.height = 128;
   const pc = plumeCanvas.getContext('2d')!;
   const pg = pc.createRadialGradient(64, 64, 0, 64, 64, 64);
-  pg.addColorStop(0, 'rgba(190,230,255,0.9)');
+  pg.addColorStop(0, 'rgba(200,235,255,0.9)');
   pg.addColorStop(0.35, 'rgba(110,180,255,0.35)');
   pg.addColorStop(1, 'rgba(60,120,255,0)');
   pc.fillStyle = pg;
   pc.fillRect(0, 0, 128, 128);
+  const glowTex = new THREE.CanvasTexture(plumeCanvas);
   const plume = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: new THREE.CanvasTexture(plumeCanvas),
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-    })
+    new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })
   );
-  plume.scale.set(0.5, 0.32, 1);
-  plume.position.y = -MOD_H / 2 - 0.1;
-  modules[0].group.add(plume);
+  plume.scale.set(0.38, 0.26, 1);
+  plume.position.y = BODY_Y - BODY_R - 0.08;
+  bot.add(plume);
+
+  /* ---- Neck ---- */
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, NECK_H + 0.04, 40), graphite);
+  neck.position.y = BODY_Y + BODY_R + NECK_H / 2 - 0.02;
+  bot.add(neck);
+  const neckRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.135, 0.01, 10, 48),
+    new THREE.MeshPhysicalMaterial({ color: '#9a7a48', metalness: 1, roughness: 0.3 })
+  );
+  neckRing.rotation.x = Math.PI / 2;
+  neckRing.position.y = neck.position.y;
+  bot.add(neckRing);
+
+  /* ---- Head ---- */
+  const head = new THREE.Group();
+  head.position.y = HEAD_Y;
+  bot.add(head);
+  const headMat = ceramic(headTex);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(HEAD_R, 96, 48, 0, Math.PI * 2, 0, Math.PI / 2), headMat);
+  dome.castShadow = true;
+  dome.receiveShadow = true;
+  dome.userData.part = PART.HEAD;
+  head.add(dome);
+  // Graphite under-plate with a lip
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(HEAD_R, HEAD_R * 0.86, 0.06, 96), graphite);
+  plate.position.y = -0.03;
+  plate.castShadow = true;
+  plate.userData.part = PART.HEAD;
+  head.add(plate);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(HEAD_R, 0.012, 10, 96), graphite);
+  lip.rotation.x = Math.PI / 2;
+  head.add(lip);
+
+  // Ear discs
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Group();
+    ear.position.set(side * HEAD_R * 0.97, 0.12, 0);
+    ear.rotation.z = side * -0.25;
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.08, 0.04, 40), graphite);
+    disc.rotation.z = Math.PI / 2;
+    ear.add(disc);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.045, 0.012, 32),
+      new THREE.MeshStandardMaterial({ color: '#000', emissive: CYAN.clone(), emissiveIntensity: 0.9 })
+    );
+    cap.rotation.z = Math.PI / 2;
+    cap.position.x = side * 0.024;
+    ear.add(cap);
+    head.add(ear);
+  }
+
+  // Antenna (springy)
+  const antenna = new THREE.Group();
+  antenna.position.set(0.12, HEAD_R * 0.93, -0.12);
+  head.add(antenna);
+  const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.24, 12), graphite);
+  stalk.position.y = 0.12;
+  antenna.add(stalk);
+  const bulbMat = new THREE.MeshStandardMaterial({ color: '#2a1600', emissive: AMBER.clone(), emissiveIntensity: 2.2, roughness: 0.3 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.03, 24, 16), bulbMat);
+  bulb.position.y = 0.255;
+  bulb.userData.part = PART.ANTENNA;
+  antenna.add(bulb);
+  const antennaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.02, 20), graphite);
+  antenna.add(antennaBase);
+
+  /* ---- Eyes: huge glossy lenses ---- */
+  const eyes: EyeRig[] = [];
+  const eyeEl = 0.24; // elevation on dome (rad)
+  const eyeAz = 0.36; // azimuth either side (rad)
+  for (const side of [-1, 1]) {
+    const g = new THREE.Group();
+    const az = side * eyeAz;
+    const n = new THREE.Vector3(Math.sin(az) * Math.cos(eyeEl), Math.sin(eyeEl), Math.cos(az) * Math.cos(eyeEl));
+    // Sit just proud of the dome so the shell never covers the lens
+    g.position.copy(n.clone().multiplyScalar(HEAD_R + 0.014));
+    g.lookAt(n.clone().multiplyScalar(5));
+    head.add(g);
+
+    // Graphite socket bezel
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(EYE_R + 0.008, 0.018, 16, 64), graphite);
+    g.add(bezel);
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(EYE_R + 0.012, EYE_R + 0.004, 0.06, 64), graphite);
+    socket.rotation.x = Math.PI / 2;
+    socket.position.z = -0.031;
+    g.add(socket);
+
+    // Lid group squashes everything visible inside the bezel
+    const lid = new THREE.Group();
+    g.add(lid);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(EYE_R, 64), darkGloss);
+    lens.position.z = 0.004;
+    lens.userData.part = PART.EYES;
+    lid.add(lens);
+
+    const iris = new THREE.Group();
+    iris.position.z = 0.008;
+    lid.add(iris);
+    const irisMat = new THREE.MeshStandardMaterial({ color: '#1a0c00', emissive: AMBER.clone(), emissiveIntensity: 1.8 });
+    const irisRing = new THREE.Mesh(new THREE.RingGeometry(EYE_R * 0.36, EYE_R * 0.62, 64), irisMat);
+    iris.add(irisRing);
+    // Fine iris striations
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      const st = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.003, EYE_R * 0.22),
+        new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0.35 })
+      );
+      st.position.set(Math.cos(a) * EYE_R * 0.49, Math.sin(a) * EYE_R * 0.49, 0.001);
+      st.rotation.z = a - Math.PI / 2;
+      iris.add(st);
+    }
+    const pupil = new THREE.Mesh(new THREE.CircleGeometry(EYE_R * 0.34, 48), new THREE.MeshBasicMaterial({ color: '#010203' }));
+    pupil.position.z = 0.002;
+    iris.add(pupil);
+    // Catchlights (fixed relative to the eye, the classic "cute" read)
+    const glint = (x: number, y: number, r: number, o: number) => {
+      const m = new THREE.Mesh(
+        new THREE.CircleGeometry(r, 24),
+        new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: o })
+      );
+      m.position.set(x, y, 0.014);
+      lid.add(m);
+    };
+    glint(-EYE_R * 0.32, EYE_R * 0.36, EYE_R * 0.2, 0.95);
+    glint(EYE_R * 0.3, -EYE_R * 0.3, EYE_R * 0.09, 0.7);
+
+    // Glass dome over the eye for real reflections
+    const glass = new THREE.Mesh(
+      new THREE.SphereGeometry(EYE_R * 1.02, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.32),
+      new THREE.MeshPhysicalMaterial({
+        color: '#ffffff',
+        metalness: 0,
+        roughness: 0.02,
+        transparent: true,
+        opacity: 0.12,
+        clearcoat: 1,
+        envMapIntensity: 2.2,
+        depthWrite: false,
+      })
+    );
+    glass.rotation.x = Math.PI / 2;
+    glass.position.z = -EYE_R * 0.86;
+    glass.userData.part = PART.EYES;
+    g.add(glass);
+
+    eyes.push({ group: g, lid, iris, irisMat, side });
+  }
 
   // Contact shadow + faint ground glow
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), new THREE.ShadowMaterial({ opacity: 0.45 }));
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), new THREE.ShadowMaterial({ opacity: 0.42 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   root.add(ground);
   const glowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.6, 48),
-    new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(plumeCanvas),
-      transparent: true,
-      opacity: 0.35,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
+    new THREE.CircleGeometry(0.5, 48),
+    new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false })
   );
   glowDisc.rotation.x = -Math.PI / 2;
   glowDisc.position.y = 0.002;
   root.add(glowDisc);
 
+  const pickables = [body, dome, plate, bulb, ...eyes.map((e) => e.lid.children[0] as THREE.Mesh)];
+
   return {
     root,
-    unit,
-    modules,
-    couplings,
-    fins,
-    bandMat,
-    sensorLight,
+    bot,
+    bodySpin,
+    bodyMat,
+    headMat,
+    head,
+    antenna,
+    bulbMat,
+    eyes,
+    beltMat,
     thrusterMat,
     thrustLight,
     plume,
     glowDisc,
+    pickables,
   };
 }
 
@@ -426,7 +480,7 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.95;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setClearColor(0x000000, 0);
@@ -436,11 +490,11 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.55;
+  scene.environmentIntensity = 0.5;
 
-  // Cinematic three-point lighting: warm key (accretion light), cool rim, low fill
-  const key = new THREE.DirectionalLight('#ffd3a1', 2.6);
-  key.position.set(-2.2, 3.4, 2.6);
+  // Warm key (disc light), cool rim, low fill — reads well on white ceramic
+  const key = new THREE.DirectionalLight('#ffe2c2', 2.0);
+  key.position.set(-2.2, 3.4, 2.8);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.near = 0.5;
@@ -449,43 +503,38 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
   key.shadow.camera.right = 1.5;
   key.shadow.camera.top = 3;
   key.shadow.camera.bottom = -0.5;
-  key.shadow.bias = -0.0008;
+  key.shadow.bias = -0.0006;
   key.shadow.radius = 6;
   scene.add(key);
-  const rim = new THREE.DirectionalLight('#8cb8ff', 2.2);
-  rim.position.set(2.6, 2.2, -2.8);
+  const rim = new THREE.DirectionalLight('#9cc4ff', 1.8);
+  rim.position.set(2.6, 2.4, -2.8);
   scene.add(rim);
-  scene.add(new THREE.HemisphereLight('#2a3240', '#0a0806', 0.6));
+  scene.add(new THREE.HemisphereLight('#3a4250', '#120e0a', 0.7));
 
-  const rig = buildUnit();
+  const rig = buildRobot();
   scene.add(rig.root);
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
-  const target = new THREE.Vector3(0, 1.32, 0);
-  camera.position.set(0.9, 1.75, 5.4);
-  camera.lookAt(target);
-
   const controls = new OrbitControls(camera, canvas);
-  controls.target.copy(target);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
   controls.enablePan = false;
-  controls.minDistance = 3.4;
-  controls.maxDistance = 9;
+  controls.minDistance = 2.6;
+  controls.maxDistance = 8;
   controls.minPolarAngle = Math.PI * 0.18;
-  controls.maxPolarAngle = Math.PI * 0.56;
+  controls.maxPolarAngle = Math.PI * 0.58;
   controls.rotateSpeed = 0.7;
   controls.enabled = false;
-  controls.update();
 
-  // State machine
+  // State
   let state: CompanionState = 'idle';
   let stateUntil = 0;
   let mode: CompanionMode = 'dock';
   let host: HTMLElement | null = null;
   let destroyed = false;
   let rafId = 0;
-  let transformStart = -1;
+  let spinStart = -1;
+  let happyUntil = 0;
   let speechLevel = 0;
   const moduleClickCbs: Array<(i: number) => void> = [];
   const stateCbs: Array<(s: CompanionState) => void> = [];
@@ -496,7 +545,7 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
   let hovered = -1;
 
   const setState = (s: CompanionState, durationMs = 0) => {
-    if (s === 'transform') transformStart = performance.now();
+    if (s === 'transform') spinStart = performance.now();
     if (s !== state) {
       state = s;
       stateCbs.forEach((cb) => cb(s));
@@ -504,15 +553,13 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
     stateUntil = durationMs > 0 ? performance.now() + durationMs : 0;
   };
 
-  // Resize handling
   const resize = () => {
     if (!host) return;
     const w = Math.max(1, host.clientWidth);
     const h = Math.max(1, host.clientHeight);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // Keep the full unit in frame in narrow/tall hosts
-    camera.fov = camera.aspect < 0.75 ? 34 : 30;
+    camera.fov = camera.aspect < 0.75 ? 32 : 28;
     camera.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(resize);
@@ -524,17 +571,15 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
     newHost.appendChild(canvas);
     ro.observe(newHost);
     controls.enabled = newMode === 'bay';
-    // Per-mode framing. In the bay the unit sits in the upper part of the
-    // stage so the subtitle caption never covers it.
     if (newMode === 'bay') {
-      controls.target.set(0, 0.9, 0);
-      camera.position.set(1.5, 1.85, 6.4);
+      controls.target.set(0, 0.84, 0);
+      camera.position.set(0.9, 1.22, 5.3);
     } else if (newMode === 'dock') {
-      controls.target.set(0, 1.3, 0);
-      camera.position.set(0.6, 1.75, 5.5);
+      controls.target.set(0, 1.1, 0);
+      camera.position.set(0.45, 1.3, 4.9);
     } else {
-      controls.target.set(0, 1.3, 0);
-      camera.position.set(1.0, 1.7, 4.9);
+      controls.target.set(0, 1.1, 0);
+      camera.position.set(0.7, 1.28, 4.5);
     }
     camera.lookAt(controls.target);
     controls.update();
@@ -549,8 +594,8 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
   };
   const pick = (): number => {
     raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(rig.modules.map((m) => m.shell), false);
-    return hits.length ? (hits[0].object.userData.moduleIndex as number) : -1;
+    const hits = raycaster.intersectObjects(rig.pickables, false);
+    return hits.length ? (hits[0].object.userData.part as number) : -1;
   };
   let downAt = { x: 0, y: 0, t: 0 };
   const onMove = (e: PointerEvent) => {
@@ -571,54 +616,66 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
   const onUp = (e: PointerEvent) => {
     if (mode !== 'bay') return;
     const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
-    if (moved > 6 || performance.now() - downAt.t > 450) return; // was a drag/orbit
+    if (moved > 6 || performance.now() - downAt.t > 450) return; // a drag/orbit
     toNdc(e);
-    const idx = pick();
-    if (idx >= 0) {
-      poke(idx);
-      moduleClickCbs.forEach((cb) => cb(idx));
+    const part = pick();
+    if (part >= 0) {
+      poke(part);
+      moduleClickCbs.forEach((cb) => cb(part));
     }
   };
   const onDbl = () => {
-    if (mode === 'bay') setState('transform', 1700);
+    if (mode === 'bay') setState('transform', 1500);
   };
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerleave', onLeave);
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('dblclick', onDbl);
-  // Global pointer: unit turns toward the cursor even outside its canvas
+  // Eyes follow the cursor anywhere on the page
   const onWindowMove = (e: PointerEvent) => {
     if (pointerInside) return;
     const r = canvas.getBoundingClientRect();
     if (!r.width) return;
-    pointer.x = THREE.MathUtils.clamp(((e.clientX - r.left) / r.width) * 2 - 1, -2.5, 2.5);
-    pointer.y = THREE.MathUtils.clamp(-((e.clientY - r.top) / r.height) * 2 + 1, -2.5, 2.5);
+    pointer.x = THREE.MathUtils.clamp(((e.clientX - r.left) / r.width) * 2 - 1, -3, 3);
+    pointer.y = THREE.MathUtils.clamp(-((e.clientY - r.top) / r.height) * 2 + 1, -3, 3);
   };
   window.addEventListener('pointermove', onWindowMove, { passive: true });
 
-  const poke = (i: number) => {
-    const m = rig.modules[i];
-    if (m) m.pokeT = performance.now();
+  let antennaKick = 0;
+  const poke = (_part: number) => {
+    happyUntil = performance.now() + 1100;
+    antennaKick = 1;
   };
 
-  // Animation loop
+  // Animation
   const clock = new THREE.Clock();
   const damp = (cur: number, tgt: number, k: number, dt: number) => cur + (tgt - cur) * (1 - Math.exp(-k * dt));
   const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
-  let finAngle = 0;
-  let bandLevel = 1;
-  let hover = 0;
-  let unitYaw = 0;
-  let unitPitch = 0;
+  let nextBlink = 1.5;
+  let blinkT = -1;
+  let open = 1;
+  let squint = 0;
+  let eyeScale = 1;
+  let eyeTilt = 0;
+  let lookX = 0;
+  let lookY = 0;
   let headYaw = 0;
+  let headPitch = 0;
+  let headRoll = 0;
+  let hover = 0;
+  let lean = 0;
   let thrustLevel = 1;
+  let beltLevel = 1;
+  // antenna spring
+  let antAngle = 0;
+  let antVel = 0;
+  let prevHeadYaw = 0;
 
   const loop = () => {
     if (destroyed) return;
     rafId = requestAnimationFrame(loop);
-    if (!host || !host.isConnected || host.clientWidth === 0) return; // hidden: skip work
-    if (document.hidden) return;
+    if (!host || !host.isConnected || host.clientWidth === 0 || document.hidden) return;
 
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
@@ -629,137 +686,148 @@ export function createCompanion(reducedMotion: boolean): CompanionController {
       stateUntil = 0;
       setState('idle');
     }
-    speechLevel = damp(speechLevel, 0, 6, dt);
+    speechLevel = damp(speechLevel, 0, 7, dt);
+    const happy = now < happyUntil;
 
-    // Targets per state
-    const lookYaw = THREE.MathUtils.clamp(pointer.x * 0.55, -0.7, 0.7);
-    const lookPitch = mode === 'bay' ? 0 : THREE.MathUtils.clamp(-pointer.y * 0.06, -0.08, 0.08);
-    let tFin = 0;
-    let tBand = 1.6 + Math.sin(t * 1.6) * 0.25;
-    let tHover = Math.sin(t * 1.25) * 0.035 * motion;
-    let tPitch = lookPitch;
+    // Base look target from pointer
+    const px = THREE.MathUtils.clamp(pointer.x, -1.6, 1.6);
+    const py = THREE.MathUtils.clamp(pointer.y, -1.6, 1.6);
+    let tLookX = px * 0.6;
+    let tLookY = py * 0.45;
+    let tHeadYaw = px * 0.38;
+    let tHeadPitch = -py * 0.1;
+    let tHeadRoll = 0;
+    let tOpen = 1;
+    let tSquint = 0;
+    let tScale = 1;
+    let tTilt = 0;
+    let tHover = Math.sin(t * 1.3) * 0.03 * motion;
+    let tLean = 0;
     let tThrust = 1;
-    let gapSpread = 0;
-    let tUnitYaw = mode === 'bay' ? lookYaw * 0.35 : lookYaw * 0.5;
-    let tHeadYaw = lookYaw * 0.6;
+    let tBelt = 1 + Math.sin(t * 1.4) * 0.2;
 
     switch (state) {
       case 'listening':
-        tPitch = -0.07;
-        tBand = 1.2 + 1.2 * (0.5 + 0.5 * Math.sin(t * 3.2));
-        tHeadYaw = lookYaw;
+        tScale = 1.12;
+        tHeadRoll = 0.16;
+        tBelt = 1.6 + Math.sin(t * 4) * 0.5;
         break;
       case 'speaking':
-        tBand = 1.8 + speechLevel * 4.5;
-        tPitch = -0.03;
+        tOpen = 0.94 + speechLevel * 0.06;
+        tBelt = 1.2 + speechLevel * 2.4;
+        tHeadPitch += -Math.min(speechLevel, 1) * 0.06;
         break;
       case 'briefing':
-        tFin = 1;
-        tBand = 3.0;
-        gapSpread = 0.025;
-        tUnitYaw = 0;
+        tOpen = 0.78;
+        tTilt = 0.16; // determined brow
         tHeadYaw = 0;
+        tLookX = 0;
+        tLookY = 0;
+        tBelt = 2.2;
         break;
       case 'moving':
-        tPitch = 0.12;
+        tLean = 0.16;
         tThrust = 2.4;
-        tHover = 0.06 + Math.sin(t * 2.4) * 0.02 * motion;
+        tLookX = 0.85;
+        tHeadYaw = 0.35;
+        tHover = 0.06 + Math.sin(t * 2.6) * 0.02 * motion;
         break;
       case 'transform':
-        tBand = 3.4;
+        tSquint = 1;
         tThrust = 1.8;
+        tBelt = 2.6;
         break;
       default:
         break;
     }
-
-    finAngle = damp(finAngle, tFin, 5, dt);
-    bandLevel = damp(bandLevel, tBand, 10, dt);
-    hover = damp(hover, tHover, 4, dt);
-    unitPitch = damp(unitPitch, tPitch, 4, dt);
-    unitYaw = damp(unitYaw, tUnitYaw, 3, dt);
-    headYaw = damp(headYaw, tHeadYaw, 4, dt);
-    thrustLevel = damp(thrustLevel, tThrust, 4, dt);
-
-    rig.unit.position.y = hover;
-    rig.unit.rotation.x = unitPitch;
-    rig.unit.rotation.y = unitYaw + (mode === 'intro' ? Math.sin(t * 0.35) * 0.25 * motion : 0);
-
-    // Transform cascade progress
-    let tp = -1;
-    if (state === 'transform' && transformStart > 0) {
-      tp = Math.min(1, (now - transformStart) / 1500);
+    if (happy) {
+      tSquint = 1;
+      tHover += Math.abs(Math.sin(((happyUntil - now) / 1100) * Math.PI * 2)) * 0.06 * motion;
+      tHeadRoll = Math.sin(t * 9) * 0.08 * motion;
     }
 
-    rig.modules.forEach((m, i) => {
-      let ty = gapSpread * i;
-      let rot = 0;
-      let tx = 0;
-      let tz = 0;
+    // Blinking (suppressed while squinting)
+    if (blinkT < 0 && t > nextBlink && tSquint < 0.5) {
+      blinkT = 0;
+      nextBlink = t + 2 + Math.random() * 3.5;
+      if (Math.random() < 0.2) nextBlink = t + 0.35; // occasional double blink
+    }
+    let blink = 1;
+    if (blinkT >= 0) {
+      blinkT += dt;
+      const b = blinkT / 0.16;
+      blink = b < 1 ? 1 - Math.sin(b * Math.PI) * 0.95 : 1;
+      if (b >= 1) blinkT = -1;
+    }
 
-      // Idle: slow independent stabiliser trim
-      rot += Math.sin(t * 0.45 + i * 1.3) * 0.035 * motion;
-      if (state === 'speaking') {
-        ty += Math.sin(t * 9 - i * 0.9) * 0.006 * (0.4 + speechLevel) * motion;
-      }
-      if (state === 'moving') {
-        // Gyroscopic counter-rotation cascade while travelling
-        rot += Math.sin(t * 3.4 - i * 0.85) * 0.28 * motion;
-        tz = Math.sin(t * 3.4 - i * 0.85) * 0.025 * motion;
-      }
-      if (i === 3) rot += headYaw;
-      if (tp >= 0) {
-        const lp = THREE.MathUtils.clamp((tp - i * 0.11) / 0.6, 0, 1);
-        const e = ease(lp);
-        ty += Math.sin(Math.PI * lp) * (0.09 + i * 0.035);
-        rot += e * (Math.PI / 2) * (i % 2 === 0 ? 1 : -1);
-        if (tp >= 1 && m.spin === 0) {
-          // settle into the new orientation (square symmetry makes it seamless)
-        }
-      }
-      // Poke reaction: a quick 360° spin with overshoot
-      if (m.pokeT > 0) {
-        const pp = (now - m.pokeT) / 900;
-        if (pp >= 1) {
-          m.pokeT = -1;
-        } else {
-          rot += ease(pp) * Math.PI * 2;
-          ty += Math.sin(Math.PI * pp) * 0.05;
-        }
-      }
+    open = damp(open, tOpen, 10, dt);
+    squint = damp(squint, tSquint, 9, dt);
+    eyeScale = damp(eyeScale, tScale, 8, dt);
+    eyeTilt = damp(eyeTilt, tTilt, 8, dt);
+    lookX = damp(lookX, tLookX, 10, dt);
+    lookY = damp(lookY, tLookY, 10, dt);
+    headYaw = damp(headYaw, tHeadYaw, 5, dt);
+    headPitch = damp(headPitch, tHeadPitch, 5, dt);
+    headRoll = damp(headRoll, tHeadRoll, 6, dt);
+    hover = damp(hover, tHover, 5, dt);
+    lean = damp(lean, tLean, 4, dt);
+    thrustLevel = damp(thrustLevel, tThrust, 4, dt);
+    beltLevel = damp(beltLevel, tBelt, 8, dt);
 
-      m.cur.y = damp(m.cur.y, ty, 9, dt);
-      m.cur.rot = tp >= 0 || m.pokeT > 0 ? rot : damp(m.cur.rot, rot, 8, dt);
-      m.cur.tx = damp(m.cur.tx, tx, 6, dt);
-      m.cur.tz = damp(m.cur.tz, tz, 6, dt);
-      m.group.position.y = m.baseY + m.cur.y;
-      m.group.rotation.y = m.cur.rot;
-      m.group.rotation.z = m.cur.tz;
+    rig.bot.position.y = hover;
+    rig.bot.rotation.x = lean;
+    rig.bot.rotation.y = mode === 'intro' ? Math.sin(t * 0.4) * 0.2 * motion : 0;
 
-      const hl = mode === 'bay' && hovered === i ? 0.06 : 0;
-      m.mat.emissiveIntensity = damp(m.mat.emissiveIntensity, hl, 10, dt);
+    // Spin reaction: body turns a full revolution, head follows with lag
+    let spinBody = 0;
+    let spinHead = 0;
+    if (spinStart > 0) {
+      const sp = (now - spinStart) / 1300;
+      if (sp >= 1.25) spinStart = -1;
+      else {
+        spinBody = ease(THREE.MathUtils.clamp(sp, 0, 1)) * Math.PI * 2;
+        spinHead = ease(THREE.MathUtils.clamp(sp - 0.18, 0, 1)) * Math.PI * 2;
+      }
+    }
+    rig.bodySpin.rotation.y = spinBody + Math.sin(t * 0.3) * 0.08 * motion;
+    rig.head.rotation.set(headPitch, headYaw + spinHead, headRoll);
+
+    // Eyes
+    rig.eyes.forEach((e) => {
+      const openY = Math.max(0.05, open * blink * (1 - squint * 0.62));
+      e.lid.scale.set(eyeScale, openY * eyeScale, 1);
+      // squint lifts the eye shape upward into a happy arc
+      e.lid.position.y = squint * EYE_R * 0.32;
+      e.lid.rotation.z = -e.side * eyeTilt;
+      e.iris.position.x = THREE.MathUtils.clamp(lookX, -1, 1) * EYE_R * 0.32;
+      e.iris.position.y = THREE.MathUtils.clamp(lookY, -1, 1) * EYE_R * 0.3;
+      const irisScale = state === 'listening' ? 1.12 : 1 + speechLevel * 0.06;
+      e.iris.scale.setScalar(irisScale);
+      e.irisMat.emissiveIntensity = 1.5 + speechLevel * 1.6 + (state === 'briefing' ? 0.5 : 0);
     });
 
-    // Couplings follow the midpoint between neighbouring modules and spin slowly
-    rig.couplings.forEach((c, i) => {
-      const a = rig.modules[i].group;
-      const b = rig.modules[i + 1].group;
-      c.position.y = (a.position.y + MOD_H / 2 + (b.position.y - MOD_H / 2)) / 2;
-      c.rotation.y = (a.rotation.y + b.rotation.y) / 2 + t * 0.2 * motion;
-      c.scale.y = Math.max(0.6, (b.position.y - a.position.y - MOD_H) / GAP);
-    });
+    // Antenna spring: driven by head yaw velocity, bounces and pokes
+    const yawVel = (rig.head.rotation.y - prevHeadYaw) / Math.max(dt, 1e-3);
+    prevHeadYaw = rig.head.rotation.y;
+    const force = -antAngle * 60 - antVel * 6 - yawVel * 0.6 + antennaKick * 18;
+    antennaKick = 0;
+    antVel += force * dt;
+    antAngle += antVel * dt;
+    rig.antenna.rotation.z = antAngle * 0.35 + Math.sin(t * 2.1) * 0.03 * motion;
+    rig.antenna.rotation.x = Math.sin(t * 1.7) * 0.03 * motion;
+    rig.bulbMat.emissiveIntensity = 1.6 + 0.8 * (0.5 + 0.5 * Math.sin(t * 3)) + speechLevel * 1.5;
 
-    rig.fins.forEach((h) => {
-      h.rotation.y = -(h.userData.side as number) * finAngle * 1.15;
-    });
+    // Hover highlight
+    const hl = mode === 'bay' && hovered >= 0 ? 0.04 : 0;
+    rig.bodyMat.emissiveIntensity = damp(rig.bodyMat.emissiveIntensity, hovered === PART.BODY ? hl : 0, 10, dt);
+    rig.headMat.emissiveIntensity = damp(rig.headMat.emissiveIntensity, hovered === PART.HEAD ? hl : 0, 10, dt);
 
-    rig.bandMat.emissiveIntensity = bandLevel;
-    rig.sensorLight.intensity = 0.25 + bandLevel * 0.25;
+    rig.beltMat.emissiveIntensity = beltLevel;
     const flicker = 1 + Math.sin(t * 37) * 0.04 + Math.sin(t * 23) * 0.03;
     rig.thrusterMat.emissiveIntensity = 1.6 * thrustLevel * flicker;
-    rig.thrustLight.intensity = 0.8 * thrustLevel * flicker;
-    rig.plume.scale.set(0.42 + thrustLevel * 0.08, 0.26 + thrustLevel * 0.1, 1);
-    (rig.glowDisc.material as THREE.MeshBasicMaterial).opacity = 0.18 + thrustLevel * 0.08 - hover * 1.5;
+    rig.thrustLight.intensity = 0.7 * thrustLevel * flicker;
+    rig.plume.scale.set(0.34 + thrustLevel * 0.06, 0.22 + thrustLevel * 0.08, 1);
+    (rig.glowDisc.material as THREE.MeshBasicMaterial).opacity = 0.16 + thrustLevel * 0.07 - hover * 1.5;
 
     if (controls.enabled) controls.update();
     renderer.render(scene, camera);

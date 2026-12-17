@@ -16,7 +16,6 @@ import { formatBytes, getStorageQuotaInfo, requestPersistentStorage } from './st
 import { registerServiceWorker } from './pwa/registerSw';
 import { prefersReducedMotion, runParticleBurstSequence } from './features/particleSequence';
 import { mountGargantuaIntro, type GargantuaController } from './features/gargantuaIntro';
-import { mountSpacecraftBg, type SpacecraftBgController } from './features/spacecraftBg';
 import {
   answerTarsQuery,
   buildReturningBriefing,
@@ -151,7 +150,7 @@ async function bootstrap(): Promise<void> {
   const prefs = loadPreferences();
 
   let gargantuaCtrl: GargantuaController | null = null;
-  let spacecraftCtrl: SpacecraftBgController | null = null;
+  let spacecraftCtrl: GargantuaController | null = null;
   let atlas: CompanionController | null = null;
 
   // Service Worker for offline-first asset caching
@@ -288,7 +287,8 @@ async function bootstrap(): Promise<void> {
     // Mount shared spacecraft background once
     const bgCanvas = $('spacecraftCanvas') as HTMLCanvasElement | null;
     if (bgCanvas && !spacecraftCtrl) {
-      spacecraftCtrl = mountSpacecraftBg(bgCanvas, reduced);
+      // Same ray-traced black hole, distant and dimmed, behind every station
+      spacecraftCtrl = mountGargantuaIntro(bgCanvas, reduced, () => {}, { background: true });
     }
 
     // Mount the persistent 3D ATLAS companion (never shown on the intro)
@@ -427,7 +427,7 @@ async function bootstrap(): Promise<void> {
     briefing: 'BRIEFING',
     speaking: 'SPEAKING',
     listening: 'LISTENING',
-    transform: 'RECONFIGURING',
+    transform: 'SPINNING',
   };
   let voiceOut = localStorage.getItem('atlas-voice-out') !== 'off';
   let speakTimer = 0;
@@ -448,13 +448,13 @@ async function bootstrap(): Promise<void> {
       if (b) b.textContent = label;
       document.body.dataset.atlasState = s;
     });
-    // Each module answers a different question: optics = briefing, core = next, arm bay = exams, propulsion = readiness
+    // Tap a part: body = readiness, head = briefing, eyes = what next, antenna = morale
     atlas.onModuleClick((i) => {
       const prompts = [
         'How is my preparation going?',
-        'When are my exams?',
-        'What should I focus on today?',
         'Brief me on today.',
+        'What should I focus on today?',
+        'tell me a joke',
       ];
       handleTarsQuery(prompts[i] ?? 'Brief me on today.');
     });

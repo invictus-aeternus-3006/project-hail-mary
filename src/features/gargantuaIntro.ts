@@ -30,6 +30,7 @@ uniform float u_time;
 uniform float u_reveal;    // 0 -> 1 : darkness to full ignition
 uniform float u_approach;  // 0 -> 1 : camera push-in
 uniform float u_reduced;   // 1 if reduced motion
+uniform float u_bg;        // 1 when used as the dim in-app backdrop
 
 /*
  * Schwarzschild black hole, geometric units with Rs = 1.
@@ -121,11 +122,13 @@ vec3 sky(vec3 d) {
 
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
+  // Backdrop mode: hole sits high on the right, away from the instrument panels
+  uv -= u_bg * vec2(0.42 * u_res.x / u_res.y, 0.2);
   float motion = 1.0 - u_reduced;
   float t = u_time;
 
   // ---------------- Camera ----------------
-  float dist = mix(58.0, 31.0, u_approach);
+  float dist = mix(mix(46.0, 21.5, u_approach), 72.0, u_bg);
   float elev = mix(0.05, 0.135, u_approach) + sin(t * 0.07) * 0.006 * motion;
   float azim = -0.55 + t * 0.006 * motion;
   vec3 ro = dist * vec3(cos(elev) * sin(azim), sin(elev), cos(elev) * cos(azim));
@@ -229,6 +232,8 @@ void main() {
   float vig = smoothstep(1.25, 0.35, length(uv * vec2(0.85, 1.0)));
   col *= mix(0.55, 1.0, vig);
   col *= smoothstep(0.0, 0.12, u_reveal);
+  // Backdrop: dimmer and cooler so UI text always wins
+  col = mix(col, col * vec3(0.5, 0.48, 0.5), u_bg);
   // Dither / grain
   col += (hash12(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) * 0.012;
 
@@ -257,8 +262,10 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string): We
 export function mountGargantuaIntro(
   canvas: HTMLCanvasElement,
   reducedMotion: boolean,
-  onSequenceSettled: () => void
+  onSequenceSettled: () => void,
+  options: { background?: boolean } = {}
 ): GargantuaController {
+  const background = options.background === true;
   let rafId = 0;
   let destroyed = false;
   let settledNotified = false;
@@ -313,10 +320,13 @@ export function mountGargantuaIntro(
   const uReveal = gl.getUniformLocation(program, 'u_reveal');
   const uApproach = gl.getUniformLocation(program, 'u_approach');
   const uReduced = gl.getUniformLocation(program, 'u_reduced');
+  const uBg = gl.getUniformLocation(program, 'u_bg');
 
   // Ray tracing is per-pixel expensive: render below native resolution and let
   // CSS upscale (the image is soft by nature). Scale adapts to frame time.
-  let renderScale = Math.min(window.devicePixelRatio || 1, 1.5) * 0.72;
+  let renderScale = background ? 0.5 : Math.min(window.devicePixelRatio || 1, 1.5) * 0.72;
+  const maxScale = background ? 0.6 : 1.1;
+  let lastDraw = 0;
   let slowFrames = 0;
   let fastFrames = 0;
   let lastFrame = 0;
@@ -336,6 +346,14 @@ export function mountGargantuaIntro(
   const renderFrame = (now: number) => {
     if (destroyed) return;
     const elapsed = (now - startTime) / 1000;
+    if (background) {
+      // Backdrop: ~30 fps and paused while hidden; UI stays responsive
+      if (document.hidden || now - lastDraw < 33) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+      lastDraw = now;
+    }
     if (lastFrame > 0) {
       const ft = now - lastFrame;
       if (ft > 26) slowFrames++;
@@ -345,7 +363,7 @@ export function mountGargantuaIntro(
         slowFrames = 0;
         fastFrames = 0;
         resize();
-      } else if (fastFrames > 120 && renderScale < 1.1) {
+      } else if (fastFrames > 120 && renderScale < maxScale) {
         renderScale *= 1.1;
         slowFrames = 0;
         fastFrames = 0;
@@ -357,7 +375,7 @@ export function mountGargantuaIntro(
     let reveal = 1.0;
     let approach = 1.0;
 
-    if (!reducedMotion) {
+    if (!reducedMotion && !background) {
       // Smooth ease-out reveal from 0.25s to 3.8s
       const rT = Math.min(1, Math.max(0, (elapsed - 0.3) / 4.2));
       reveal = rT * rT * (3 - 2 * rT);
@@ -367,7 +385,7 @@ export function mountGargantuaIntro(
       approach = 1 - Math.pow(1 - aT, 3);
     }
 
-    if (!settledNotified && elapsed >= SETTLE_TIME_SEC) {
+    if (!background && !settledNotified && elapsed >= SETTLE_TIME_SEC) {
       settledNotified = true;
       onSequenceSettled();
     }
@@ -377,6 +395,7 @@ export function mountGargantuaIntro(
     gl.uniform1f(uReveal, reveal);
     gl.uniform1f(uApproach, approach);
     gl.uniform1f(uReduced, reducedMotion ? 1.0 : 0.0);
+    gl.uniform1f(uBg, background ? 1.0 : 0.0);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 

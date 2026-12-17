@@ -814,3 +814,37 @@ body.atlas-bay-open .atlas-dock {
   .atlas-commands { grid-template-columns: repeat(2, 1fr); }
   .nav button { flex: 1 1 33%; border-bottom: 1px solid #08090b; }
 }
+
+/* =====================================================================
+   Intro readability: a soft dark scrim behind the copy + heavy text shadows
+   ===================================================================== */
+.intro-copy::before {
+  content: '';
+  position: absolute;
+  inset: -18% -26%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.55) 45%, transparent 72%);
+  filter: blur(6px);
+}
+#introTitle {
+  text-shadow: 0 0 2px #000, 0 2px 6px rgba(0, 0, 0, 0.95), 0 6px 40px rgba(0, 0, 0, 0.9);
+}
+.intro-motto {
+  color: #f1ede3;
+  text-shadow: 0 0 2px #000, 0 1px 4px #000, 0 2px 18px rgba(0, 0, 0, 0.95);
+}
+.intro-motto b { color: var(--gold); }
+.mission-clock {
+  background: rgba(0, 0, 0, 0.72);
+  border-color: rgba(255, 228, 181, 0.22);
+  backdrop-filter: blur(4px);
+}
+.mission-clock strong { text-shadow: 0 0 12px rgba(224, 164, 88, 0.45); }
+.mission-clock small { color: #a8a49a; }
+.launch-control {
+  background: rgba(4, 5, 6, 0.86);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+}
+#spacecraftCanvas { opacity: 0.9; }
