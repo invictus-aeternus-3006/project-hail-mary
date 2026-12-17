@@ -132,6 +132,6 @@ import { defaultState } from '../src/storage/db';
 describe('questions fall through to his briefing logic', () => {
   it('understands "how is my preparation going"', () => {
     const reply = answerTarsQuery('how is my preparation going', { ...defaultState(), tasks: [{ id: 'a', title: 'x', subject: 's', date: '2026-12-17', stage: 'c', mins: 5, done: true, generated: false }] }, NOW);
-    expect(reply).toContain('readiness is at 100%');
+    expect(reply).toContain('100% through your agenda');
   });
 });

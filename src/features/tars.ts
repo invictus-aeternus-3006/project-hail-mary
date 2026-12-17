@@ -29,59 +29,116 @@ export function detectNavigation(query: string): ScreenId | null {
   return null;
 }
 
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+function duration(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (!h) return `${m} minutes`;
+  return m ? `${h} h ${m} min` : `${plural(h, 'hour')}`;
+}
+
+function daysBetween(fromIso: string, toIso: string): number {
+  return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400000);
+}
+
+export type DayPart = 'night' | 'morning' | 'afternoon' | 'evening';
+
+export function dayPart(now: Date): DayPart {
+  const h = now.getHours();
+  if (h < 5) return 'night';
+  if (h < 12) return 'morning';
+  if (h < 18) return 'afternoon';
+  return h >= 23 ? 'night' : 'evening';
+}
+
+/** The small hours still belong to the day you are finishing. */
+function studyDay(now: Date): Date {
+  return now.getHours() < 5 ? new Date(now.getTime() - 6 * 3600000) : now;
+}
+
 /**
- * Generates ATLAS's returning-user welcome & contextual mission briefing
- * strictly from actual stored application state (never invents tasks or exams).
+ * Where carry over moves unfinished work: in the evening (and the small hours) to the
+ * next study day; earlier in the day, what is overdue comes into today.
  */
-export function buildReturningBriefing(state: MissionState, now: Date = new Date()): string {
-  const callsign = state.profile?.name ?? 'Specialist';
-  const today = toIsoDate(now);
+export function carryOverDate(now: Date): string {
+  const p = dayPart(now);
+  const day = new Date(studyDay(now));
+  if (p === 'evening' || p === 'night') day.setDate(day.getDate() + 1);
+  return toIsoDate(day);
+}
+
+/**
+ * His welcome, shaped by the time of day: a plan in the morning, a check-in in the
+ * afternoon, a review and a look at tomorrow in the evening. Everything comes from
+ * what is actually stored; nothing is invented.
+ */
+export function buildReturningBriefing(
+  state: MissionState,
+  now: Date = new Date(),
+  sessions: Array<{ date: string; mins: number }> = []
+): string {
+  const name = state.profile?.name ?? 'there';
+  const day = studyDay(now);
+  const today = toIsoDate(day);
+  const tomorrowDate = new Date(day);
+  tomorrowDate.setDate(day.getDate() + 1);
+  const tomorrow = toIsoDate(tomorrowDate);
+  const part = dayPart(now);
   const todayTasks = state.tasks.filter((t) => t.date === today);
-  const todayPending = todayTasks.filter((t) => !t.done);
+  const todayLeft = todayTasks.filter((t) => !t.done);
   const overdue = state.tasks.filter((t) => !t.done && t.date < today);
-  const upcomingExams = state.exams
-    .filter((e) => e.date >= today)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const doneCount = state.tasks.filter((t) => t.done).length;
-  const totalCount = state.tasks.length;
+  const tomorrowTasks = state.tasks.filter((t) => t.date === tomorrow && !t.done);
+  const focused = sessions.filter((s) => s.date === today).reduce((a, s) => a + (s.mins || 0), 0);
+  const next = state.exams.filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
   const humour = state.tarsHumour ?? 65;
 
-  const parts: string[] = [`Welcome back, ${callsign}.`];
+  const hello =
+    part === 'morning' ? `Good morning, ${name}.` : part === 'afternoon' ? `Good afternoon, ${name}.` : part === 'evening' ? `Good evening, ${name}.` : `Still awake, ${name}?`;
+  const parts: string[] = [hello];
 
-  if (totalCount === 0 && state.exams.length === 0) {
-    parts.push(
-      'Your sky is empty: no exams or study objectives are logged yet. Tell me an exam date, like “my maths exam is on 22 dec”, or paste your study plan and I will block the days.'
-    );
-    if (humour >= 50) {
-      parts.push('I promise not to judge an empty plan. For the first five minutes.');
-    }
+  if (state.tasks.length === 0 && state.exams.length === 0) {
+    parts.push('Your sky is empty: no examinations or agenda are planned yet. Tell me an exam date, like “my maths exam is on 22 dec”, or paste your study plan and I will reserve the days.');
+    if (humour >= 50) parts.push('I promise not to judge an empty plan. For the first five minutes.');
     return parts.join(' ');
   }
 
-  if (upcomingExams.length > 0) {
-    const next = upcomingExams[0];
-    parts.push(`Next milestone: ${next.name} on ${formatDisplayDate(next.date)}.`);
+  if (next) {
+    const d = daysBetween(today, next.date);
+    if (d === 0) parts.push(`${next.name} is today${next.time ? `, at ${next.time}` : ''}. You know more than you think.`);
+    else if (d === 1) parts.push(`${next.name} is tomorrow${next.time ? ` at ${next.time}` : ''}.`);
+    else parts.push(`${next.name} is in ${d} days, on ${formatDisplayDate(next.date)}.`);
+  }
+
+  if (part === 'morning') {
+    if (todayLeft.length) {
+      const mins = todayLeft.reduce((a, t) => a + (t.mins || 0), 0);
+      parts.push(`Today holds ${plural(todayLeft.length, 'item')}, about ${duration(mins)}. Begin with ${todayLeft[0].title}.`);
+    } else if (todayTasks.length) {
+      parts.push('Everything for today is already done. Impressive, and slightly suspicious.');
+    } else {
+      parts.push('Nothing is planned for today: a good day to review what you know.');
+    }
+    if (overdue.length) parts.push(`${plural(overdue.length, 'item')} from earlier ${overdue.length === 1 ? 'is' : 'are'} still waiting. Say carry over and I will move ${overdue.length === 1 ? 'it' : 'them'} to today.`);
+  } else if (part === 'afternoon') {
+    if (todayTasks.length) {
+      parts.push(`So far today: ${todayTasks.length - todayLeft.length} of ${todayTasks.length} done${focused ? `, and ${duration(focused)} of focus` : ''}.`);
+      if (todayLeft.length) parts.push(`Next: ${todayLeft[0].title}.`);
+    } else {
+      parts.push(focused ? `${duration(focused)} of focus so far today.` : 'Nothing is planned for today.');
+    }
+    if (overdue.length) parts.push(`${plural(overdue.length, 'item')} from earlier ${overdue.length === 1 ? 'is' : 'are'} overdue; say carry over to bring ${overdue.length === 1 ? 'it' : 'them'} into today.`);
   } else {
-    parts.push('No upcoming exam dates are currently scheduled.');
-  }
-
-  if (todayPending.length > 0) {
-    parts.push(
-      `Today's plan has ${todayPending.length} pending objective${todayPending.length === 1 ? '' : 's'} (${todayTasks.length - todayPending.length} cleared).`
-    );
-  } else if (todayTasks.length > 0) {
-    parts.push(todayTasks.length === 1 ? "Today's objective is cleared." : `All ${todayTasks.length} objectives for today are cleared.`);
-  } else {
-    parts.push('No objectives are scheduled specifically for today.');
-  }
-
-  if (overdue.length > 0) {
-    parts.push(`${overdue.length} earlier objective${overdue.length === 1 ? '' : 's'} remain${overdue.length === 1 ? 's' : ''} overdue.`);
-  }
-
-  if (totalCount > 0) {
-    const pct = Math.round((doneCount / totalCount) * 100);
-    parts.push(`Overall completion stands at ${pct}% (${doneCount}/${totalCount}).`);
+    // the evening review
+    if (todayTasks.length || focused) {
+      const doneToday = todayTasks.length - todayLeft.length;
+      const bits = [todayTasks.length && `you finished ${doneToday} of ${todayTasks.length}`, focused && `focused for ${duration(focused)}`].filter(Boolean);
+      parts.push(`Today ${bits.join(' and ')}.`);
+    }
+    const unfinished = todayLeft.length + overdue.length;
+    if (unfinished) parts.push(`${plural(unfinished, 'item')} left unfinished. Say carry over and I will move ${unfinished === 1 ? 'it' : 'them'} to tomorrow.`);
+    if (tomorrowTasks.length) parts.push(`Tomorrow: ${plural(tomorrowTasks.length, 'item')}, beginning with ${tomorrowTasks[0].title}.`);
+    parts.push(part === 'night' ? 'Sleep is part of revision. Rest well.' : 'Rest well tonight.');
   }
 
   return parts.join(' ');
@@ -109,14 +166,14 @@ export function buildScreenStatus(
       return `${todayPending} pending today, ${upcomingExams} upcoming exam${upcomingExams === 1 ? '' : 's'}.`;
     case 'calendar':
       return upcomingExams > 0
-        ? `${upcomingExams} upcoming exam milestone${upcomingExams === 1 ? '' : 's'} on your plan. Tell me which days to block.`
+        ? `${plural(upcomingExams, 'examination')} ahead. Tell me which days to reserve.`
         : 'Pick a day to add an exam, or tell me which dates to block.';
     case 'archive':
       return 'Your study files. Say “open” and a file name and I will find it for you.';
     case 'log':
       return totalTasks > 0
-        ? `${doneTasks} of ${totalTasks} objectives cleared.`
-        : 'No objectives recorded yet, so there is nothing to measure.';
+        ? `${doneTasks} of ${totalTasks} complete.`
+        : 'Nothing is planned yet, so there is nothing to measure.';
     case 'music':
       return 'Tell me what to play. Local tracks play offline; Spotify plays on your account.';
     case 'systems':
@@ -125,7 +182,7 @@ export function buildScreenStatus(
 }
 
 /**
- * Generates ATLAS's response to user queries using real local state and configurable humour/honesty.
+ * His answers to questions, from real local state and the humour and honesty dials.
  */
 export function answerTarsQuery(
   query: string,
@@ -162,43 +219,41 @@ export function answerTarsQuery(
         .slice(0, 3)
         .map((t) => `${t.title} (${t.subject}, ${t.mins}m)`)
         .join('; ');
-      return `Priority focus for today: ${list}. ${
-        overdue.length > 0 ? `Note: ${overdue.length} overdue item(s) also need attention.` : ''
-      }`.trim();
+      return `For today: ${list}.${overdue.length > 0 ? ` ${plural(overdue.length, 'earlier item')} also wait${overdue.length === 1 ? 's' : ''} for you.` : ''}`;
     }
     if (overdue.length > 0) {
-      return `Nothing new is scheduled for today, but ${overdue.length} earlier objective(s) are still pending. Clearing "${overdue[0].title}" is the logical next step.`;
+      return `Nothing new is planned for today, but ${plural(overdue.length, 'earlier item')} ${overdue.length === 1 ? 'is' : 'are'} still waiting. ${overdue[0].title} would be a fine place to begin.`;
     }
     return total > 0
-      ? 'Today’s objectives are clear. Pick something from Progress, or tell me what to add.'
-      : 'No objectives are logged yet. Tell me one, like “add revise Laplace tomorrow”.';
+      ? 'Today’s agenda is clear. Choose something from Progress, or tell me what to add.'
+      : 'Your agenda is empty. Tell me something, like “add revise Laplace tomorrow”.';
   }
 
   if (/\b(?:ready|readiness|progress|status|preparation|prep|how am i doing|how'?s it going|on track)\b/.test(q)) {
     if (total === 0 && upcomingExams.length === 0) {
-      return 'Readiness cannot be calculated yet — no exams or objectives are stored locally.';
+      return 'There is nothing to measure yet: no examinations or agenda are planned.';
     }
     const nextExam = upcomingExams[0];
     const examPart = nextExam
-      ? `Next exam: ${nextExam.name} on ${formatDisplayDate(nextExam.date)}.`
-      : 'No upcoming exams scheduled.';
+      ? `Next: ${nextExam.name} on ${formatDisplayDate(nextExam.date)}.`
+      : 'No examinations ahead.';
     const honestyNote =
       honesty >= 80 && pct < 40 && total > 0
-        ? ' Honesty check: completion is still below 40%, so steady daily blocks are needed.'
+        ? ' In honesty: completion is still below 40%, so steady daily sessions matter now.'
         : '';
-    return `Mission readiness is at ${pct}% (${done}/${total} objectives cleared). ${examPart}${honestyNote}`;
+    return `You are ${pct}% through your agenda (${done} of ${total} complete). ${examPart}${honestyNote}`;
   }
 
   if (q.includes('recover') || q.includes('overdue') || q.includes('behind') || q.includes('miss')) {
     if (overdue.length === 0) {
-      return 'Zero overdue objectives on record. Trajectory is clean.';
+      return 'Nothing is overdue. You are exactly where you should be.';
     }
-    return `Recovery plan: ${overdue.length} overdue objective(s), starting with "${overdue[0].title}". Clear one short block first, or reschedule the rest in Progress.`;
+    return `${plural(overdue.length, 'item')} ${overdue.length === 1 ? 'is' : 'are'} overdue, beginning with ${overdue[0].title}. Finish one short session first, or say carry over to move ${overdue.length === 1 ? 'it' : 'them'}.`;
   }
 
   if (q.includes('exam') || q.includes('calendar') || q.includes('schedule')) {
     if (upcomingExams.length === 0) {
-      return 'No upcoming exams are saved yet. Tell me one, like “my DSP exam is on 22 dec”.';
+      return 'No examinations are planned yet. Tell me one, like “my DSP exam is on 22 dec”.';
     }
     return upcomingExams
       .slice(0, 4)

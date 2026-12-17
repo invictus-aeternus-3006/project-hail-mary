@@ -21,6 +21,7 @@ import { mountGargantuaIntro, type GargantuaController } from './features/gargan
 import {
   answerTarsQuery,
   buildReturningBriefing,
+  carryOverDate,
   buildScreenStatus,
   type ScreenId,
 } from './features/tars';
@@ -637,12 +638,12 @@ async function bootstrap(): Promise<void> {
     if (tag) tag.textContent = SCREEN_LABELS[currentScreen];
     const bannerText = $('tarsBriefText');
     if (bannerText) {
-      bannerText.textContent = state.profile ? buildReturningBriefing(state, new Date()) : statusText;
+      bannerText.textContent = state.profile ? buildReturningBriefing(state, new Date(), sessions) : statusText;
     }
   }
 
   function deliverTarsReturningGreeting(): void {
-    const msg = buildReturningBriefing(state, new Date());
+    const msg = buildReturningBriefing(state, new Date(), sessions);
     atlas?.setState('briefing', 1500);
     window.setTimeout(() => atlasSay(msg), reduced ? 0 : 1300);
   }
@@ -935,6 +936,21 @@ async function bootstrap(): Promise<void> {
         if (res.result === 'premium') return `Spotify only lets Premium accounts start songs from other apps. I opened ${res.title ?? 'the search'} in Spotify; press play there.`;
         if (res.result === 'nodevice') return 'Spotify needs to be open on one of your devices first. I opened it; ask me again once it is running.';
         return 'Spotify did not answer. I opened its search instead.';
+      }
+      case 'carryOver': {
+        const target = carryOverDate(new Date());
+        const moving = state.tasks.filter((t) => !t.done && t.date < target);
+        if (!moving.length) return 'Nothing is left unfinished, so there is nothing to carry.';
+        remember(`carry over ${moving.length} item${moving.length === 1 ? '' : 's'}`);
+        const stampNow = new Date().toISOString();
+        for (const t of moving) {
+          t.date = target;
+          t.updatedAt = stampNow;
+        }
+        await save();
+        perform('calendar');
+        const when = target === toIsoDate(new Date()) ? 'today' : `tomorrow, ${shortDate(target)}`;
+        return `Moved ${moving.length === 1 ? moving[0].title : `${moving.length} items`} to ${when}. Say undo to put ${moving.length === 1 ? 'it' : 'them'} back.`;
       }
       case 'dock':
         showPage('systems');
