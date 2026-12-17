@@ -2499,9 +2499,27 @@ async function bootstrap(): Promise<void> {
     tickSpotify();
   }
 
+  let spotifyRefused = false;
   async function pollSpotify(): Promise<void> {
     if (!isSpotifyConnected() || document.hidden) return;
     const r = await fetchNowPlaying();
+    const refused = r === 'owner-premium';
+    if (refused !== spotifyRefused) {
+      spotifyRefused = refused;
+      const t = $('spIdleTitle');
+      const n = $('spIdleNote');
+      if (t) t.textContent = refused ? 'Spotify is refusing this app.' : 'Nothing playing right now.';
+      if (n)
+        n.textContent = refused
+          ? 'Spotify now only answers developer apps whose owner (the account that created the app in the developer dashboard) has Premium. Your link is fine; Spotify simply will not share what is playing until that account has Premium, and it can take a few hours to take effect after upgrading.'
+          : 'Start a song in Spotify on any device and it appears here within a few seconds.';
+      if (refused) atlasSay('Spotify is refusing to talk to me: it only allows apps whose owner has Premium. Your link is fine. Until then, the record can play ambience, and your own music files play in Music.');
+    }
+    if (refused) {
+      np = null;
+      renderSpotify();
+      return;
+    }
     if (r === 'offline') {
       if (!isSpotifyConnected()) {
         np = null;
@@ -2516,7 +2534,7 @@ async function bootstrap(): Promise<void> {
   async function spotifyAction(action: 'play' | 'pause' | 'next' | 'previous'): Promise<void> {
     const r = await spotifyControl(action);
     if (r === 'premium') {
-      showToast('Spotify only allows remote play/pause/skip on Premium accounts. Now-playing still works.');
+      showToast('Spotify only allows play, pause and skip from other apps with Premium.');
       return;
     }
     if (r === 'nodevice') {

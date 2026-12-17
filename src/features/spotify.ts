@@ -211,13 +211,22 @@ interface SpotifyItem {
   images?: SpotifyImage[];
 }
 
-/** Current track/episode, null if nothing is playing, 'offline' if Spotify is unreachable or unauthorised. */
-export async function fetchNowPlaying(): Promise<NowPlaying | null | 'offline'> {
+/**
+ * Current track/episode; null if nothing is playing; 'offline' if Spotify is unreachable;
+ * 'owner-premium' when Spotify refuses the app because the developer account that owns
+ * it has no Premium (Spotify's rule for apps in development mode).
+ */
+export async function fetchNowPlaying(): Promise<NowPlaying | null | 'offline' | 'owner-premium'> {
   const res = await api('/me/player/currently-playing?additional_types=track,episode');
   if (!res) return 'offline';
   if (res.status === 204) return null;
   if (res.status === 401) {
     saveTokens(null);
+    return 'offline';
+  }
+  if (res.status === 403) {
+    const body = await res.text().catch(() => '');
+    if (/premium/i.test(body)) return 'owner-premium';
     return 'offline';
   }
   if (!res.ok) return 'offline';
