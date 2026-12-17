@@ -339,3 +339,75 @@ body.captioning .home-name { opacity: 0; }
 .home-undo.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .home-undo:hover { background: rgba(255, 194, 122, 0.12); }
 body.can-undo .home-name { bottom: 254px; }
+
+/* =====================================================================
+   One button style everywhere: the outlined pill (hairline gold border,
+   spaced Jost capitals) and the gold pill for the main action.
+   ===================================================================== */
+.home-bar { gap: 6px; padding: 8px; border-radius: 999px; }
+.home-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 220, 170, 0.2);
+  border-radius: 999px;
+  color: #f3eee5;
+  transition: border-color 0.2s, background 0.2s, color 0.2s, box-shadow 0.25s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.home-bar-btn svg { width: 16px; height: 16px; }
+.home-bar-btn span { font: 600 11px var(--sans); letter-spacing: 0.12em; text-transform: uppercase; }
+.home-bar-btn:hover,
+.home-bar-btn:focus-visible {
+  color: #fff;
+  background: transparent;
+  border-color: rgba(255, 194, 122, 0.6);
+  box-shadow: 0 0 0 4px rgba(255, 194, 122, 0.12);
+  transform: none;
+}
+.home-bar-btn:active { transform: scale(0.97); }
+.home-bar-btn.on,
+.home-bar-btn.on:hover {
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffe0b0, #f3a95e);
+  color: #1a0f04;
+  box-shadow: 0 8px 26px -10px rgba(255, 170, 90, 0.7);
+}
+.home-bar-btn.on svg,
+.home-bar-btn:hover svg { filter: none; }
+@media (min-width: 981px) {
+  body.sheet-open .home-bar-btn { width: 38px; min-width: 38px; padding: 0; }
+}
+@media (max-width: 640px) {
+  .home-bar { display: grid; grid-template-columns: repeat(3, 1fr); border-radius: 24px; }
+  .home-bar-btn { padding: 0 10px; gap: 6px; }
+  .home-bar-btn span { font-size: 10px; letter-spacing: 0.1em; }
+}
+
+.home-mic { border: 1px solid rgba(255, 220, 170, 0.2); color: #f3eee5; }
+.home-mic:hover { background: transparent; border-color: rgba(255, 194, 122, 0.6); box-shadow: 0 0 0 4px rgba(255, 194, 122, 0.12); }
+.home-ask button[type='submit'] { box-shadow: 0 8px 26px -10px rgba(255, 170, 90, 0.7); transition: box-shadow 0.25s, transform 0.2s; }
+.home-ask button[type='submit']:hover { box-shadow: 0 0 0 4px rgba(255, 194, 122, 0.12), 0 10px 30px -8px rgba(255, 170, 90, 0.85); }
+
+.sheet-close,
+.home-undo {
+  align-items: center;
+  min-height: 38px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 220, 170, 0.2);
+  color: #f3eee5;
+  font: 600 11px var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transition: border-color 0.2s, color 0.2s, box-shadow 0.25s, opacity 0.3s ease, transform 0.3s ease;
+}
+.home-undo { display: inline-flex; }
+.sheet-close:hover,
+.home-undo:hover { background: #000; border-color: rgba(255, 194, 122, 0.6); color: #fff; box-shadow: 0 0 0 4px rgba(255, 194, 122, 0.12); }
+@media (min-width: 641px) and (max-width: 760px) {
+  .home-bar-btn { padding: 0 10px; gap: 6px; }
+  .home-bar-btn span { letter-spacing: 0.08em; }
+}
