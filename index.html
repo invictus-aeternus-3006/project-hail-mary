@@ -101,6 +101,7 @@
             <h3>Today</h3>
             <span id="todayTaskCount">0 OBJECTIVES</span>
           </div>
+          <div class="mc-pack" id="todayPack"></div>
           <div class="mission-list" id="todayMissions"></div>
           <button class="btn primary mc-add" id="quickAddTask">+ NEW OBJECTIVE</button>
         </div>
@@ -148,6 +149,14 @@
           </div>
         </div>
         <div class="day-board" id="dateGrid"></div>
+        <div class="day-pack" id="dayPack">
+          <div class="day-pack-head">
+            <div><div class="kicker" id="dayPackKicker">DAY PACK</div><h3 id="dayPackTitle">Today</h3></div>
+            <button class="btn ghost" id="dayPackAttach" type="button">+ ATTACH TO THIS DAY</button>
+          </div>
+          <div class="mat-chips" id="dayPackDay"></div>
+          <div id="dayPackTasks"></div>
+        </div>
 
         <div class="divider"></div>
         <div class="form-grid">
@@ -200,27 +209,6 @@
       </div>
       <div class="vault-view" id="vaultView"></div>
 
-      <!-- Integrated PDF Reader & Dedicated PDF Reading Timer -->
-      <div class="panel hide" id="pdfReaderPanel" style="padding:19px;margin-top:16px">
-        <div class="section-head" style="padding-top:0">
-          <h3 id="pdfReaderTitle">PDF READER</h3>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <span class="pill" id="pdfReadingTimerBadge">PDF TIMER: 00:00</span>
-            <button class="btn ghost" id="pdfTimerToggle" type="button">PAUSE TIMER</button>
-            <button class="btn ghost" id="pdfFullscreenBtn" type="button">FULLSCREEN</button>
-            <button class="btn ghost" id="pdfCloseBtn" type="button">CLOSE</button>
-          </div>
-        </div>
-        <div class="pdf-toolbar">
-          <div style="display:flex;gap:8px;align-items:center">
-            <label class="small muted">Bookmark page</label>
-            <input type="number" min="1" class="input" id="pdfPageBookmark" style="width:90px" value="1">
-            <button class="btn" id="pdfSaveBookmarkBtn" type="button">SAVE POSITION</button>
-          </div>
-          <span class="small muted" id="pdfReaderMeta"></span>
-        </div>
-        <iframe id="pdfFrame" title="Mission Archive PDF Reader" class="pdf-frame"></iframe>
-      </div>
 
       <details class="panel vault-local">
         <summary>Copies stored inside the app <span id="archiveCountLabel">0 FILES STORED</span></summary>
@@ -622,12 +610,52 @@
       <div class="field-wrap"><label class="field">Stage</label><select id="newTaskStage"><option>Exploration</option><option>Systems Testing</option><option>Final Countdown</option><option>Deployment</option><option>Custom</option></select></div>
       <div class="field-wrap"><label class="field">Estimated minutes</label><input type="number" class="input" id="newTaskMins" value="45" min="5"></div>
     </div>
+    <div class="field-wrap">
+      <label class="field">Study material</label>
+      <div class="mat-chips" id="newTaskMaterials"></div>
+      <button class="btn ghost mat-attach" id="newTaskAttach" type="button">+ ATTACH MATERIAL</button>
+    </div>
     <div class="modal-actions">
       <button class="btn ghost" id="cancelTask">CANCEL</button>
       <button class="btn primary" id="saveTask">ADD OBJECTIVE</button>
     </div>
   </div>
 </div>
+
+<div class="modal-back" id="materialModal">
+  <div class="modal mat-modal">
+    <h3 id="matPickTitle">Attach study material</h3>
+    <p class="small muted" id="matPickSub"></p>
+    <input class="input" id="matPickSearch" placeholder="Search your study files…" autocomplete="off">
+    <div class="mat-pick-list" id="matPickList"></div>
+    <div class="modal-actions">
+      <span class="small muted" id="matPickCount">0 selected</span>
+      <button class="btn ghost" id="matPickCancel" type="button">CANCEL</button>
+      <button class="btn primary" id="matPickDone" type="button">DONE</button>
+    </div>
+  </div>
+</div>
+
+  <div class="panel hide reader-sheet" id="pdfReaderPanel" role="dialog" aria-label="PDF reader">
+    <div class="section-head" style="padding-top:0">
+      <h3 id="pdfReaderTitle">PDF READER</h3>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="pill" id="pdfReadingTimerBadge">PDF TIMER: 00:00</span>
+        <button class="btn ghost" id="pdfTimerToggle" type="button">PAUSE TIMER</button>
+        <button class="btn ghost" id="pdfFullscreenBtn" type="button">FULLSCREEN</button>
+        <button class="btn ghost" id="pdfCloseBtn" type="button">CLOSE</button>
+      </div>
+    </div>
+    <div class="pdf-toolbar">
+      <div style="display:flex;gap:8px;align-items:center">
+        <label class="small muted">Bookmark page</label>
+        <input type="number" min="1" class="input" id="pdfPageBookmark" style="width:90px" value="1">
+        <button class="btn" id="pdfSaveBookmarkBtn" type="button">SAVE POSITION</button>
+      </div>
+      <span class="small muted" id="pdfReaderMeta"></span>
+    </div>
+    <iframe id="pdfFrame" title="Mission Archive PDF Reader" class="pdf-frame"></iframe>
+  </div>
 
 <div class="toast" id="toast"></div>
 <script type="module" src="/src/main.ts"></script>

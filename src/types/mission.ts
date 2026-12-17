@@ -85,6 +85,8 @@ export interface MissionState {
   tarsIntroCompleted?: boolean;
   tarsHumour?: number;
   tarsHonesty?: number;
+  /** Study material pinned to a calendar day (ISO date → material refs). */
+  dayMaterials?: Record<string, string[]>;
 }
 
 export interface LegacyStateV1 {

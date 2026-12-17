@@ -28,6 +28,7 @@ import { createCompanion, type CompanionController, type CompanionState } from '
 import {
   ensurePermission,
   entriesFromFileList,
+  fileKind,
   groupIntoDossiers,
   KIND_LABEL,
   loadHandle,
@@ -52,6 +53,7 @@ import {
   setClientId as setSpotifyClientId,
   type NowPlaying,
 } from './features/spotify';
+import { entryPath, parseRef, refFileName, setDayRefs, storedRef, toggleRef, vaultRef } from './features/materials';
 import type { ArchiveFileMeta, Exam, MissionState, MissionTask, StudySession } from './types/mission';
 import {
   formatDisplayDate,
@@ -954,6 +956,7 @@ async function bootstrap(): Promise<void> {
         renderCalendar();
       });
     });
+    renderDayPack();
 
     const examList = $('examList');
     if (examList) {
@@ -1096,17 +1099,17 @@ async function bootstrap(): Promise<void> {
     }, 1000);
   }
 
-  async function openPdfReader(meta: ArchiveFileMeta): Promise<void> {
+  async function openPdfReader(meta: ArchiveFileMeta, context?: string): Promise<void> {
     if (!db) return;
     const record = await idbGet<{ id: string; blob: Blob }>(db, STORES.ARCHIVE_BLOBS, meta.id);
     if (!record?.blob) {
       showToast('PDF binary not found in local vault.');
       return;
     }
-    openPdfBlob(record.blob, meta.id, meta.name, meta.subject || 'General');
+    openPdfBlob(record.blob, meta.id, meta.name, meta.subject || 'General', context);
   }
 
-  function openPdfBlob(blob: Blob, id: string, name: string, subject: string): void {
+  function openPdfBlob(blob: Blob, id: string, name: string, subject: string, context?: string): void {
     if (activePdfUrl) URL.revokeObjectURL(activePdfUrl);
     activePdfUrl = URL.createObjectURL(blob);
     activePdfId = id;
@@ -1122,11 +1125,26 @@ async function bootstrap(): Promise<void> {
     const lastPage = loadPdfPositions()[id] || 1;
 
     if (title) title.textContent = name;
-    if (metaEl) metaEl.textContent = `${subject} · bookmarked page ${lastPage}`;
+    if (metaEl) metaEl.textContent = `${context ? `${context} · ` : ''}${subject} · bookmarked page ${lastPage}`;
     if (pageInput) pageInput.value = String(lastPage);
     if (frame) frame.src = `${activePdfUrl}#page=${lastPage}`;
     panel?.classList.remove('hide');
-    panel?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    document.body.classList.add('reading');
+    const btn = $('pdfTimerToggle');
+    if (btn) btn.textContent = 'PAUSE TIMER';
+  }
+
+  function closePdfReader(): void {
+    stopPdfTimer();
+    $('pdfReaderPanel')?.classList.add('hide');
+    document.body.classList.remove('reading');
+    const frame = $('pdfFrame') as HTMLIFrameElement | null;
+    if (frame) frame.removeAttribute('src');
+    if (activePdfUrl) {
+      URL.revokeObjectURL(activePdfUrl);
+      activePdfUrl = null;
+    }
+    activePdfId = null;
   }
 
   $('pdfTimerToggle')?.addEventListener('click', () => {
@@ -1149,15 +1167,7 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  $('pdfCloseBtn')?.addEventListener('click', () => {
-    stopPdfTimer();
-    $('pdfReaderPanel')?.classList.add('hide');
-    if (activePdfUrl) {
-      URL.revokeObjectURL(activePdfUrl);
-      activePdfUrl = null;
-    }
-    activePdfId = null;
-  });
+  $('pdfCloseBtn')?.addEventListener('click', closePdfReader);
 
   function renderArchive(): void {
     const list = $('archiveList');
@@ -1427,7 +1437,7 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  async function openVaultEntry(e: VaultEntry): Promise<void> {
+  async function openVaultEntry(e: VaultEntry, context?: string): Promise<void> {
     let f: File;
     try {
       f = await e.getFile();
@@ -1436,7 +1446,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     if (e.kind === 'pdf') {
-      openPdfBlob(f, `vault:${[...e.path, e.name].join('/')}`, e.name, e.path[0] || vaultName);
+      openPdfBlob(f, vaultRef(entryPath(e)), e.name, e.path[0] || vaultName, context);
       return;
     }
     const url = URL.createObjectURL(f);
@@ -1456,6 +1466,7 @@ async function bootstrap(): Promise<void> {
     }
     vaultScanning = false;
     renderVault();
+    refreshMaterialViews();
   }
 
   async function linkVault(): Promise<void> {
@@ -1516,7 +1527,329 @@ async function bootstrap(): Promise<void> {
     vaultHandle = null;
     vaultOpen = null;
     renderVault();
+    refreshMaterialViews();
   });
+
+  // ==================== STUDY MATERIAL LINKS (objectives & days) ====================
+  const storedName = (id: string) => archiveFiles.find((f) => f.id === id)?.name;
+
+  function materialStatus(ref: string): 'ok' | 'paused' | 'missing' {
+    const r = parseRef(ref);
+    if (r.kind === 'stored') return archiveFiles.some((f) => f.id === r.id) ? 'ok' : 'missing';
+    if (vaultEntries.some((e) => entryPath(e) === r.path)) return 'ok';
+    return vaultNeedsReconnect || !vaultEntries.length ? 'paused' : 'missing';
+  }
+
+  function matChipsHtml(refs: readonly string[] | undefined, opts: { owner?: string; removable?: boolean } = {}): string {
+    return (refs ?? [])
+      .map((ref) => {
+        const st = materialStatus(ref);
+        const name = refFileName(ref, storedName);
+        const kind = fileKind(name);
+        const tip = st === 'missing' ? 'Not found: moved or renamed?' : st === 'paused' ? 'Reconnects your folder, then opens' : 'Open';
+        return `<span class="mat-chip ${st}"><button type="button" class="mat-open" data-open-mat="${escHtml(ref)}" data-mat-owner="${escHtml(
+          opts.owner ?? ''
+        )}" title="${tip}"><span class="kind-badge kind-${kind}">${KIND_LABEL[kind]}</span><span class="mat-name">${escHtml(name)}</span><span class="mat-go">↗</span></button>${
+          opts.removable ? `<button type="button" class="mat-x" data-remove-mat="${escHtml(ref)}" aria-label="Remove ${escHtml(name)}">×</button>` : ''
+        }</span>`;
+      })
+      .join('');
+  }
+
+  const attachBtnHtml = (taskId: string, count: number) =>
+    `<button type="button" class="mat-clip" data-attach-task="${escHtml(taskId)}" title="Attach study material" aria-label="Attach study material">${
+      count ? 'FILES' : '+ MATERIAL'
+    }</button>`;
+
+  function prefillTimerFor(task: MissionTask): void {
+    if (timerState.running || getTimerElapsedMs() > 0) return;
+    const subj = $('timerSubject') as HTMLInputElement | null;
+    const topic = $('timerTopic') as HTMLInputElement | null;
+    if (subj) subj.value = task.subject || '';
+    if (topic) topic.value = task.title;
+  }
+
+  async function openMaterial(ref: string, ownerTaskId?: string): Promise<void> {
+    const task = ownerTaskId ? state.tasks.find((t) => t.id === ownerTaskId) : undefined;
+    const context = task ? `For “${task.title}”` : undefined;
+    if (task) prefillTimerFor(task);
+    const r = parseRef(ref);
+    const name = refFileName(ref, storedName);
+
+    if (r.kind === 'stored') {
+      const meta = archiveFiles.find((f) => f.id === r.id);
+      if (!meta) {
+        showToast('That stored copy was deleted from the app.');
+        return;
+      }
+      if (meta.mimeType === 'application/pdf' || meta.name.toLowerCase().endsWith('.pdf')) {
+        await openPdfReader(meta, context);
+        return;
+      }
+      const rec = db ? await idbGet<{ id: string; blob: Blob }>(db, STORES.ARCHIVE_BLOBS, meta.id) : undefined;
+      if (!rec?.blob) {
+        showToast('File data not found in the local vault.');
+        return;
+      }
+      const url = URL.createObjectURL(rec.blob);
+      window.open(url, '_blank', 'noopener');
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return;
+    }
+
+    let entry = vaultEntries.find((e) => entryPath(e) === r.path);
+    if (!entry && vaultHandle && vaultNeedsReconnect) {
+      if (await ensurePermission(vaultHandle, true)) {
+        vaultNeedsReconnect = false;
+        await scanVault();
+        entry = vaultEntries.find((e) => entryPath(e) === r.path);
+      }
+    }
+    if (!entry) {
+      showToast(
+        vaultEntries.length
+          ? `“${name}” isn't in the linked folder any more. Was it moved or renamed?`
+          : 'Link your study folder in Mission Archive to open this file.'
+      );
+      return;
+    }
+    await openVaultEntry(entry, context);
+  }
+
+  // ----- picker -----
+  let pickerSel: string[] = [];
+  let pickerDone: ((refs: string[]) => void) | null = null;
+
+  interface PickItem {
+    ref: string;
+    name: string;
+    where: string;
+    kind: FileKind;
+  }
+
+  function pickerItems(): PickItem[] {
+    const items: PickItem[] = vaultEntries.map((e) => ({
+      ref: vaultRef(entryPath(e)),
+      name: e.name,
+      where: e.path.join(' / ') || vaultName,
+      kind: e.kind,
+    }));
+    for (const f of archiveFiles) {
+      items.push({ ref: storedRef(f.id), name: f.name, where: `Stored in app · ${f.subject || 'General'}`, kind: fileKind(f.name) });
+    }
+    // keep already-attached refs visible (even if missing) so they can be removed
+    for (const ref of pickerSel) {
+      if (!items.some((i) => i.ref === ref)) {
+        const name = refFileName(ref, storedName);
+        items.push({ ref, name, where: 'Not found right now', kind: fileKind(name) });
+      }
+    }
+    return items;
+  }
+
+  function updatePickerCount(): void {
+    const c = $('matPickCount');
+    if (c) c.textContent = `${pickerSel.length} selected`;
+  }
+
+  function renderPicker(): void {
+    const list = $('matPickList');
+    if (!list) return;
+    const q = (($('matPickSearch') as HTMLInputElement | null)?.value || '').trim().toLowerCase();
+    const all = pickerItems();
+    const hits = all
+      .filter((i) => !q || i.name.toLowerCase().includes(q) || i.where.toLowerCase().includes(q))
+      .sort((a, b) => Number(pickerSel.includes(b.ref)) - Number(pickerSel.includes(a.ref)) || a.where.localeCompare(b.where) || a.name.localeCompare(b.name))
+      .slice(0, 250);
+
+    const banner = vaultNeedsReconnect
+      ? `<div class="mat-pick-banner">Your folder "${escHtml(vaultName)}" needs one click to reconnect. <button type="button" class="btn" data-picker-link>RECONNECT</button></div>`
+      : !vaultEntries.length
+        ? `<div class="mat-pick-banner">Link your study folder to pick files from it. <button type="button" class="btn primary" data-picker-link>LINK FOLDER</button></div>`
+        : '';
+
+    list.innerHTML =
+      banner +
+      (hits.length
+        ? hits
+            .map(
+              (i) => `<button type="button" class="mat-pick${pickerSel.includes(i.ref) ? ' on' : ''}" data-pick="${escHtml(i.ref)}">
+                <span class="mat-check" aria-hidden="true"></span>
+                <span class="kind-badge kind-${i.kind}">${KIND_LABEL[i.kind]}</span>
+                <span class="mp-name">${escHtml(i.name)}</span>
+                <span class="mp-where">${escHtml(i.where)}</span>
+              </button>`
+            )
+            .join('')
+        : `<p class="small muted mat-pick-none">${all.length ? 'No files match that search.' : 'No study files yet.'}</p>`);
+    updatePickerCount();
+  }
+
+  function openMaterialPicker(title: string, sub: string, initial: readonly string[], onDone: (refs: string[]) => void): void {
+    pickerSel = [...initial];
+    pickerDone = onDone;
+    const t = $('matPickTitle');
+    if (t) t.textContent = title;
+    const st = $('matPickSub');
+    if (st) st.textContent = sub;
+    const search = $('matPickSearch') as HTMLInputElement | null;
+    if (search) search.value = '';
+    renderPicker();
+    $('materialModal')?.classList.add('open');
+    window.setTimeout(() => search?.focus(), 50);
+  }
+
+  function closeMaterialPicker(): void {
+    $('materialModal')?.classList.remove('open');
+    pickerDone = null;
+  }
+
+  $('matPickList')?.addEventListener('click', (ev) => {
+    const target = ev.target as Element;
+    if (target.closest('[data-picker-link]')) {
+      void linkVault().then(renderPicker);
+      return;
+    }
+    const b = target.closest<HTMLElement>('[data-pick]');
+    if (!b) return;
+    pickerSel = toggleRef(pickerSel, b.dataset.pick || '');
+    b.classList.toggle('on', pickerSel.includes(b.dataset.pick || ''));
+    updatePickerCount();
+  });
+  $('matPickSearch')?.addEventListener('input', renderPicker);
+  $('matPickCancel')?.addEventListener('click', closeMaterialPicker);
+  $('matPickDone')?.addEventListener('click', () => {
+    const cb = pickerDone;
+    const refs = [...pickerSel];
+    closeMaterialPicker();
+    cb?.(refs);
+  });
+
+  // ----- attaching -----
+  function attachToTask(taskId: string): void {
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    openMaterialPicker('Attach study material', `Objective: ${task.title}`, task.resourceIds ?? [], (refs) => {
+      task.resourceIds = refs;
+      task.updatedAt = new Date().toISOString();
+      void save();
+      showToast(refs.length ? `${refs.length} file${refs.length === 1 ? '' : 's'} linked to this objective.` : 'Material removed from this objective.');
+    });
+  }
+
+  function dayPackDate(): string {
+    return selectedDate || toIsoDate(now);
+  }
+
+  $('dayPackAttach')?.addEventListener('click', () => {
+    const date = dayPackDate();
+    openMaterialPicker('Pin material to this day', formatDisplayDate(date), state.dayMaterials?.[date] ?? [], (refs) => {
+      state.dayMaterials = setDayRefs(state.dayMaterials, date, refs);
+      void save();
+    });
+  });
+  $('dayPackDay')?.addEventListener('click', (ev) => {
+    const x = (ev.target as Element).closest<HTMLElement>('[data-remove-mat]');
+    if (!x) return;
+    const date = dayPackDate();
+    state.dayMaterials = setDayRefs(state.dayMaterials, date, (state.dayMaterials?.[date] ?? []).filter((r) => r !== x.dataset.removeMat));
+    void save();
+  });
+
+  // Draft material for the "new objective" form
+  let draftMaterials: string[] = [];
+  function renderDraftMaterials(): void {
+    const host = $('newTaskMaterials');
+    if (host) host.innerHTML = matChipsHtml(draftMaterials, { removable: true });
+    const btn = $('newTaskAttach');
+    if (btn) btn.textContent = draftMaterials.length ? 'EDIT MATERIAL' : '+ ATTACH MATERIAL';
+  }
+  $('newTaskAttach')?.addEventListener('click', () => {
+    const title = (($('newTaskTitle') as HTMLInputElement | null)?.value || '').trim();
+    openMaterialPicker('Attach study material', title ? `Objective: ${title}` : 'For the new objective', draftMaterials, (refs) => {
+      draftMaterials = refs;
+      renderDraftMaterials();
+    });
+  });
+  $('newTaskMaterials')?.addEventListener('click', (ev) => {
+    const x = (ev.target as Element).closest<HTMLElement>('[data-remove-mat]');
+    if (!x) return;
+    draftMaterials = draftMaterials.filter((r) => r !== x.dataset.removeMat);
+    renderDraftMaterials();
+  });
+
+  // One handler for every "open material" chip and attach button in the app
+  document.addEventListener('click', (ev) => {
+    const target = ev.target as Element | null;
+    if (!target?.closest) return;
+    if (target.closest('#newTaskMaterials')) {
+      const open = target.closest<HTMLElement>('[data-open-mat]');
+      if (open) {
+        ev.preventDefault();
+        void openMaterial(open.dataset.openMat || '');
+      }
+      return;
+    }
+    const open = target.closest<HTMLElement>('[data-open-mat]');
+    if (open) {
+      ev.preventDefault();
+      void openMaterial(open.dataset.openMat || '', open.dataset.matOwner || undefined);
+      return;
+    }
+    const clip = target.closest<HTMLElement>('[data-attach-task]');
+    if (clip) {
+      ev.preventDefault();
+      attachToTask(clip.dataset.attachTask || '');
+    }
+  });
+
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    if ($('materialModal')?.classList.contains('open')) closeMaterialPicker();
+    else if (!$('pdfReaderPanel')?.classList.contains('hide')) closePdfReader();
+  });
+
+  function renderDayPack(): void {
+    const date = dayPackDate();
+    const today = toIsoDate(now);
+    const title = $('dayPackTitle');
+    if (title) {
+      title.textContent = parseIsoDate(date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+    }
+    const kicker = $('dayPackKicker');
+    if (kicker) kicker.textContent = date === today ? "TODAY'S PACK" : 'DAY PACK';
+
+    const dayRefs = state.dayMaterials?.[date] ?? [];
+    const dayHost = $('dayPackDay');
+    if (dayHost) {
+      dayHost.innerHTML = dayRefs.length
+        ? matChipsHtml(dayRefs, { removable: true })
+        : '<span class="small muted">Nothing pinned to this day yet. Pin the notes and papers you plan to use.</span>';
+    }
+    const tasksHost = $('dayPackTasks');
+    if (tasksHost) {
+      const tasks = state.tasks.filter((t) => t.date === date);
+      tasksHost.innerHTML = tasks.length
+        ? tasks
+            .map(
+              (t) => `<div class="pack-task${t.done ? ' done' : ''}">
+                <div class="pack-task-head"><span class="task-title">${escHtml(t.title)}</span><span class="task-meta">${escHtml(t.subject)} · ${t.mins}m</span>${attachBtnHtml(
+                  t.id,
+                  t.resourceIds?.length ?? 0
+                )}</div>
+                ${t.resourceIds?.length ? `<div class="mat-chips">${matChipsHtml(t.resourceIds, { owner: t.id })}</div>` : ''}
+              </div>`
+            )
+            .join('')
+        : '';
+    }
+  }
+
+  function refreshMaterialViews(): void {
+    renderMissionControl();
+    renderCalendar();
+    renderTasks();
+  }
 
   // ==================== SPOTIFY NOW PLAYING ====================
   let np: NowPlaying | null = null;
@@ -1701,6 +2034,8 @@ async function bootstrap(): Promise<void> {
   function openTaskModal(): void {
     const d = $('newTaskDate') as HTMLInputElement | null;
     if (d && !d.value) d.value = toIsoDate(now);
+    draftMaterials = [];
+    renderDraftMaterials();
     $('taskModal')?.classList.add('open');
   }
 
@@ -1722,7 +2057,10 @@ async function bootstrap(): Promise<void> {
       mins: Math.max(5, Number(($('newTaskMins') as HTMLInputElement | null)?.value || 45)),
       done: false,
       generated: false,
+      resourceIds: draftMaterials.length ? [...draftMaterials] : undefined,
+      updatedAt: new Date().toISOString(),
     };
+    draftMaterials = [];
     state.tasks.push(task);
     const titleInp = $('newTaskTitle') as HTMLInputElement | null;
     if (titleInp) titleInp.value = '';
@@ -1758,7 +2096,8 @@ async function bootstrap(): Promise<void> {
                   }m · ${escHtml(t.stage)}</div>
                 </div>
               </label>
-              <button class="btn ghost" data-del-task="${escHtml(t.id)}" type="button">DELETE</button>
+              <div class="task-actions">${attachBtnHtml(t.id, t.resourceIds?.length ?? 0)}<button class="btn ghost" data-del-task="${escHtml(t.id)}" type="button">DELETE</button></div>
+              ${t.resourceIds?.length ? `<div class="mat-chips task-mats">${matChipsHtml(t.resourceIds, { owner: t.id })}</div>` : ''}
             </div>`
           )
           .join('')
@@ -1872,6 +2211,13 @@ async function bootstrap(): Promise<void> {
     const todayCount = $('todayTaskCount');
     if (todayCount) todayCount.textContent = `${todayList.length} OBJECTIVE${todayList.length === 1 ? '' : 'S'}`;
 
+    const packEl = $('todayPack');
+    if (packEl) {
+      const packRefs = state.dayMaterials?.[today] ?? [];
+      packEl.innerHTML = packRefs.length ? `<span class="mc-pack-label">TODAY'S PACK</span><div class="mat-chips">${matChipsHtml(packRefs)}</div>` : '';
+      packEl.classList.toggle('hide', !packRefs.length);
+    }
+
     const todayEl = $('todayMissions');
     if (todayEl) {
       todayEl.innerHTML = todayList.length
@@ -1885,6 +2231,8 @@ async function bootstrap(): Promise<void> {
                     <div class="task-meta">${escHtml(t.subject)} · ${t.mins}m</div>
                   </div>
                 </label>
+                ${attachBtnHtml(t.id, t.resourceIds?.length ?? 0)}
+                ${t.resourceIds?.length ? `<div class="mat-chips task-mats">${matChipsHtml(t.resourceIds, { owner: t.id })}</div>` : ''}
               </div>`
             )
             .join('')

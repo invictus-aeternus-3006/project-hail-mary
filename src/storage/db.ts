@@ -237,6 +237,7 @@ export async function loadMissionState(db: IDBDatabase): Promise<MissionState> {
         tarsIntroCompleted?: boolean;
         tarsHumour?: number;
         tarsHonesty?: number;
+        dayMaterials?: Record<string, string[]>;
       }
     | undefined;
   const exams = (await reqToPromise(tx.objectStore(STORES.EXAMS).getAll())) as Exam[];
@@ -259,6 +260,7 @@ export async function loadMissionState(db: IDBDatabase): Promise<MissionState> {
     tarsIntroCompleted: settingsRow?.tarsIntroCompleted ?? false,
     tarsHumour: typeof settingsRow?.tarsHumour === 'number' ? settingsRow.tarsHumour : 65,
     tarsHonesty: typeof settingsRow?.tarsHonesty === 'number' ? settingsRow.tarsHonesty : 90,
+    dayMaterials: settingsRow?.dayMaterials ?? {},
   };
 }
 
@@ -289,6 +291,7 @@ export async function saveMissionState(db: IDBDatabase, state: MissionState): Pr
     tarsIntroCompleted: Boolean(state.tarsIntroCompleted),
     tarsHumour: typeof state.tarsHumour === 'number' ? state.tarsHumour : 65,
     tarsHonesty: typeof state.tarsHonesty === 'number' ? state.tarsHonesty : 90,
+    dayMaterials: state.dayMaterials ?? {},
     updatedAt: nowIso,
   });
 
