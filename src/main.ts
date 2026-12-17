@@ -2,6 +2,7 @@ import './styles/fonts.css';
 import './styles/main.css';
 import './styles/restyle.css';
 import './styles/glass.css';
+import './styles/home.css';
 
 import {
   clearAllMissionData,
@@ -24,7 +25,7 @@ import {
   detectNavigation,
   type ScreenId,
 } from './features/tars';
-import { createCompanion, type CompanionController, type CompanionState } from './features/companion3d';
+import { createStarFigure, type FigureController, type FigureState } from './features/starFigure';
 import {
   ensurePermission,
   entriesFromFileList,
@@ -179,7 +180,11 @@ async function bootstrap(): Promise<void> {
 
   let gargantuaCtrl: GargantuaController | null = null;
   let spacecraftCtrl: GargantuaController | null = null;
-  let atlas: CompanionController | null = null;
+  let atlas: FigureController | null = null;
+  /** Placeholder until the user picks a name; change it here (later: in Settings). */
+  const COMPANION_NAME = 'COMPANION';
+  /** Where the black hole sits on the home screen (backdrop units) and the same point in NDC. */
+  const HOLE_OFFSET: [number, number] = [0, 0.385];
 
   // Service Worker for offline-first asset caching
   const swStatus = await registerServiceWorker();
@@ -319,11 +324,12 @@ async function bootstrap(): Promise<void> {
     const bgCanvas = $('spacecraftCanvas') as HTMLCanvasElement | null;
     if (bgCanvas && !spacecraftCtrl) {
       // Same ray-traced black hole, distant and dimmed, behind every station
-      spacecraftCtrl = mountGargantuaIntro(bgCanvas, reduced, () => {}, { background: true });
+      spacecraftCtrl = mountGargantuaIntro(bgCanvas, reduced, () => {}, { background: true, offset: HOLE_OFFSET });
     }
 
-    // Mount the persistent 3D ATLAS companion (never shown on the intro)
+    // The companion: stars stream out of the black hole and form him
     initAtlas();
+    atlas?.burst(reduced ? 0 : 450);
 
     if (!state.profile) {
       showOnboard();
@@ -376,35 +382,16 @@ async function bootstrap(): Promise<void> {
   }
 
   function showTarsOneTimeIntro(): void {
-    const overlay = $('tarsIntroOverlay');
-    if (!overlay) return;
-    overlay.style.display = 'block';
-    initAtlas();
-    const host = $('tarsIntroModel');
-    if (host && atlas) {
-      atlas.attach(host, 'intro');
-      atlas.setState('transform', 1600);
-      window.setTimeout(() => {
-        atlasSay('I am ATLAS, your onboard unit. Everything I know about your mission stays on this device.');
-      }, reduced ? 0 : 1500);
-    }
-  }
-
-  $('tarsIntroAckBtn')?.addEventListener('click', async () => {
-    const overlay = $('tarsIntroOverlay');
-    if (overlay) overlay.style.display = 'none';
-    const dockHost = $('atlasDockHost');
-    if (dockHost && atlas) atlas.attach(dockHost, 'dock');
     state.tarsIntroCompleted = true;
-    await save();
+    void save();
     updateHeader();
-    atlas?.setState('moving', 1800);
+    atlas?.setState('briefing', 2600);
     window.setTimeout(() => {
       atlasSay(
-        `Online and calibrated, ${state.profile?.name ?? 'Specialist'}. I hover in the lower-right bay. Open me whenever you need a briefing.`
+        `Hello, ${state.profile?.name ?? 'pilot'}. I was asleep in the dark until you arrived. Everything I learn about your mission stays on this device. Move closer and I wake up; tap the bar below to open anything.`
       );
-    }, reduced ? 0 : 1600);
-  });
+    }, reduced ? 0 : 3600);
+  }
 
   $('obContinue')?.addEventListener('click', async () => {
     const nameEl = $('obName') as HTMLInputElement | null;
@@ -452,7 +439,7 @@ async function bootstrap(): Promise<void> {
     music: '05 / MUSIC',
     systems: '06 / SYSTEMS & SYNC',
   };
-  const STATE_LABEL: Record<CompanionState, string> = {
+  const STATE_LABEL: Record<FigureState, string> = {
     idle: 'IDLE',
     moving: 'MOVING',
     briefing: 'BRIEFING',
@@ -464,30 +451,30 @@ async function bootstrap(): Promise<void> {
   let speakTimer = 0;
   let speakStop = 0;
   let captionTimer = 0;
+  let captionHide = 0;
   let bayOpen = false;
 
   function initAtlas(): void {
     if (atlas) return;
-    atlas = createCompanion(reduced);
-    const dockHost = $('atlasDockHost');
-    if (dockHost) atlas.attach(dockHost, 'dock');
+    const stage = $('homeStage');
+    if (!stage) return;
+    atlas = createStarFigure(stage, { reducedMotion: reduced, origin: [HOLE_OFFSET[0] * 2, HOLE_OFFSET[1] * 2] });
+    const nameEl = $('homeName');
+    if (nameEl) nameEl.textContent = COMPANION_NAME;
+    atlas.onWakeChange((awake) => {
+      const st = $('homeState');
+      if (st && atlas?.getState() === 'idle') st.textContent = awake ? 'AWAKE' : 'ASLEEP';
+      document.body.classList.toggle('companion-awake', awake);
+    });
     atlas.onStateChange((s) => {
+      const st = $('homeState');
+      if (st) st.textContent = s === 'idle' ? (atlas?.isAwake() ? 'AWAKE' : 'ASLEEP') : STATE_LABEL[s];
       const label = STATE_LABEL[s];
       const a = $('atlasStateReadout');
       if (a) a.textContent = label;
       const b = $('atlasDockState');
       if (b) b.textContent = label;
       document.body.dataset.atlasState = s;
-    });
-    // Tap a part: body = readiness, head = briefing, eyes = what next, antenna = morale
-    atlas.onModuleClick((i) => {
-      const prompts = [
-        'How is my preparation going?',
-        'Brief me on today.',
-        'What should I focus on today?',
-        'tell me a joke',
-      ];
-      handleTarsQuery(prompts[i] ?? 'Brief me on today.');
     });
   }
 
@@ -511,7 +498,7 @@ async function bootstrap(): Promise<void> {
   function atlasSay(text: string, query?: string): void {
     const capText = $('atlasCaptionText');
     const who = $('atlasCaptionWho');
-    if (who) who.textContent = query ? `ATLAS · RE: “${query.length > 38 ? query.slice(0, 38) + '…' : query}”` : 'ATLAS';
+    if (who) who.textContent = query ? `${COMPANION_NAME} · RE: “${query.length > 38 ? query.slice(0, 38) + '…' : query}”` : COMPANION_NAME;
     if (capText) {
       window.clearInterval(captionTimer);
       if (reduced) {
@@ -528,6 +515,19 @@ async function bootstrap(): Promise<void> {
     }
     const dockStatus = $('atlasDockStatus');
     if (dockStatus) dockStatus.textContent = text;
+    const homeCap = $('homeCaption');
+    if (homeCap) {
+      homeCap.classList.remove('show');
+      void homeCap.offsetWidth;
+      homeCap.textContent = text;
+      homeCap.classList.add('show');
+      document.body.classList.add('captioning');
+      window.clearTimeout(captionHide);
+      captionHide = window.setTimeout(() => {
+        homeCap.classList.remove('show');
+        document.body.classList.remove('captioning');
+      }, Math.min(16000, 4500 + text.length * 60));
+    }
 
     const est = Math.min(12000, 700 + text.length * 55);
     stopSpeechPulses();
@@ -588,8 +588,6 @@ async function bootstrap(): Promise<void> {
     bay.setAttribute('aria-hidden', String(!bayOpen));
     dock.setAttribute('aria-expanded', String(bayOpen));
     document.body.classList.toggle('atlas-bay-open', bayOpen);
-    const host = bayOpen ? $('atlasBayHost') : $('atlasDockHost');
-    if (host && atlas) atlas.attach(host, bayOpen ? 'bay' : 'dock');
     atlas?.setState(bayOpen ? 'transform' : 'moving', bayOpen ? 1600 : 900);
     if (bayOpen) {
       const t = $('atlasCaptionText');
@@ -668,7 +666,7 @@ async function bootstrap(): Promise<void> {
     if (!trimmed) return;
     const nav = detectNavigation(trimmed);
     if (nav) {
-      showPage(nav);
+      openSheet(nav);
       atlasSay(`Course set: ${SCREEN_LABELS[nav]}. ${buildScreenStatus(nav, state, new Date())}`, trimmed);
       return;
     }
@@ -782,6 +780,55 @@ async function bootstrap(): Promise<void> {
   });
 
   $('quickAddTask')?.addEventListener('click', openTaskModal);
+
+  // ==================== HOME: bar, sheet, ask line ====================
+  function openSheet(page: ScreenId): void {
+    showPage(page);
+    document.body.classList.add('sheet-open');
+    const sheet = $('appSheet');
+    if (sheet) sheet.scrollTop = 0;
+  }
+  function closeSheet(): void {
+    document.body.classList.remove('sheet-open');
+  }
+  document.querySelectorAll<HTMLButtonElement>('#homeBar [data-open]').forEach((b) => {
+    b.addEventListener('click', () => openSheet(b.dataset.open as ScreenId));
+  });
+  $('sheetClose')?.addEventListener('click', closeSheet);
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !document.body.classList.contains('sheet-open')) return;
+    const blocking = document.querySelector('.modal-back.open') || !$('pdfReaderPanel')?.classList.contains('hide');
+    if (!blocking) closeSheet();
+  });
+  const homeDock = $('homeDock');
+  homeDock?.addEventListener('pointerenter', () => atlas?.holdAwake(true));
+  homeDock?.addEventListener('pointerleave', () => {
+    if (document.activeElement !== $('homeAsk')) atlas?.holdAwake(false);
+  });
+  $('homeAsk')?.addEventListener('focus', () => atlas?.holdAwake(true));
+  $('homeAsk')?.addEventListener('blur', () => atlas?.holdAwake(false));
+  $('homeAskForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = $('homeAsk') as HTMLInputElement | null;
+    if (!inp || !inp.value.trim()) return;
+    handleTarsQuery(inp.value);
+    inp.value = '';
+  });
+
+  function renderHomeHud(): void {
+    const cs = $('homeCallsign');
+    if (cs) cs.textContent = state.profile?.name ?? '';
+    const cd = $('homeCountdown');
+    if (!cd) return;
+    const today = toIsoDate(now);
+    const next = state.exams.filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (!next) {
+      cd.textContent = 'NO EXAMS SCHEDULED';
+      return;
+    }
+    const days = Math.round((parseIsoDate(next.date).getTime() - parseIsoDate(today).getTime()) / 86400000);
+    cd.textContent = days === 0 ? `${next.name.toUpperCase()} · TODAY` : `${days} DAY${days === 1 ? '' : 'S'} TO ${next.name.toUpperCase()}`;
+  }
 
   // ==================== STUDY TIMER (TIMESTAMP-BACKED) ====================
   let timerState: PersistedTimerState = (() => {
@@ -2448,6 +2495,7 @@ async function bootstrap(): Promise<void> {
 
   // ==================== MASTER RENDER & BOOT ====================
   function renderAll(): void {
+    renderHomeHud();
     renderMissionControl();
     renderCalendar();
     renderArchive();

@@ -31,6 +31,7 @@ uniform float u_reveal;    // 0 -> 1 : darkness to full ignition
 uniform float u_approach;  // 0 -> 1 : camera push-in
 uniform float u_reduced;   // 1 if reduced motion
 uniform float u_bg;        // 1 when used as the dim in-app backdrop
+uniform vec2 u_bgOff;      // where the hole sits in backdrop mode (x in widths, y in heights from centre)
 
 /*
  * Schwarzschild black hole, geometric units with Rs = 1.
@@ -122,8 +123,8 @@ vec3 sky(vec3 d) {
 
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
-  // Backdrop mode: hole sits high on the right, away from the instrument panels
-  uv -= u_bg * vec2(0.42 * u_res.x / u_res.y, 0.2);
+  // Backdrop mode: move the hole to the requested spot on screen
+  uv -= u_bg * vec2(u_bgOff.x * u_res.x / u_res.y, u_bgOff.y);
   float motion = 1.0 - u_reduced;
   float t = u_time;
 
@@ -263,7 +264,7 @@ export function mountGargantuaIntro(
   canvas: HTMLCanvasElement,
   reducedMotion: boolean,
   onSequenceSettled: () => void,
-  options: { background?: boolean } = {}
+  options: { background?: boolean; offset?: [number, number] } = {}
 ): GargantuaController {
   const background = options.background === true;
   let rafId = 0;
@@ -321,11 +322,13 @@ export function mountGargantuaIntro(
   const uApproach = gl.getUniformLocation(program, 'u_approach');
   const uReduced = gl.getUniformLocation(program, 'u_reduced');
   const uBg = gl.getUniformLocation(program, 'u_bg');
+  const uBgOff = gl.getUniformLocation(program, 'u_bgOff');
+  const bgOff = options.offset ?? [0.42, 0.2];
 
   // Ray tracing is per-pixel expensive: render below native resolution and let
   // CSS upscale (the image is soft by nature). Scale adapts to frame time.
-  let renderScale = background ? 0.5 : Math.min(window.devicePixelRatio || 1, 1.5) * 0.72;
-  const maxScale = background ? 0.6 : 1.1;
+  let renderScale = background ? 0.8 : Math.min(window.devicePixelRatio || 1, 1.5) * 0.72;
+  const maxScale = background ? 1.0 : 1.1;
   let lastDraw = 0;
   let slowFrames = 0;
   let fastFrames = 0;
@@ -396,6 +399,7 @@ export function mountGargantuaIntro(
     gl.uniform1f(uApproach, approach);
     gl.uniform1f(uReduced, reducedMotion ? 1.0 : 0.0);
     gl.uniform1f(uBg, background ? 1.0 : 0.0);
+    gl.uniform2f(uBgOff, bgOff[0], bgOff[1]);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 

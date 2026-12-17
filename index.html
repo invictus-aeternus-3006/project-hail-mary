@@ -50,7 +50,32 @@
 <div id="app">
   <canvas id="spacecraftCanvas" aria-hidden="true"></canvas>
 
-  <div class="shell">
+  <!-- ==================== HOME: the companion ==================== -->
+  <section class="home" id="home" aria-label="Companion">
+    <div class="home-stage" id="homeStage"></div>
+    <header class="home-hud">
+      <div class="home-id"><b id="homeCallsign">—</b><span id="homeCountdown"></span></div>
+    </header>
+    <div class="home-name"><span id="homeName">COMPANION</span><i id="homeState">ASLEEP</i></div>
+    <p class="home-caption" id="homeCaption" aria-live="polite"></p>
+    <div class="home-dock" id="homeDock">
+      <form class="home-ask" id="homeAskForm" autocomplete="off">
+        <input id="homeAsk" placeholder="Ask him something, or tell him what to do…" aria-label="Talk to your companion">
+        <button type="submit" aria-label="Send">↵</button>
+      </form>
+      <nav class="home-bar" id="homeBar" aria-label="Topics">
+        <button type="button" class="home-bar-btn" data-open="control"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/></svg><span>Today</span></button>
+        <button type="button" class="home-bar-btn" data-open="calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Plan</span></button>
+        <button type="button" class="home-bar-btn" data-open="archive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H10l2 2h5.5A2.5 2.5 0 0 1 20 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/></svg><span>Files</span></button>
+        <button type="button" class="home-bar-btn" data-open="music"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3.5a8.5 8.5 0 0 1 6 2.5"/></svg><span>Music</span></button>
+        <button type="button" class="home-bar-btn" data-open="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 16V11M12 16V6M17 16v-3"/></svg><span>Progress</span></button>
+        <button type="button" class="home-bar-btn" data-open="systems"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span>Systems</span></button>
+      </nav>
+    </div>
+  </section>
+
+  <div class="shell app-sheet" id="appSheet">
+    <button class="sheet-close" id="sheetClose" type="button" aria-label="Back to companion">← BACK</button>
     <header class="topbar">
       <div class="brand">
         <div class="brandmark" aria-hidden="true"><span></span></div>
@@ -579,25 +604,6 @@
 </div>
 
 <!-- ==================== ONE-TIME ATLAS INTRODUCTION OVERLAY ==================== -->
-<div id="tarsIntroOverlay" style="display:none;position:fixed;inset:0;z-index:26;background:rgba(5,6,8,0.96);overflow:auto">
-  <div class="shell">
-    <div class="tars-intro-card panel">
-      <div class="tars-intro-visual" id="tarsIntroModel"></div>
-      <div class="tars-intro-copy">
-        <div class="kicker">// ONBOARD CREW BRIEFING — ONE-TIME INITIALISATION</div>
-        <h2>I am ATLAS.</h2>
-        <p>I am your onboard mission-control unit. I track your examination milestones, daily study objectives, archive materials, and session telemetry locally on this device.</p>
-        <ul class="tars-intro-list">
-          <li><b>Mission Control:</b> Daily priorities, countdowns, and your timestamp-backed study timer.</li>
-          <li><b>Calendar &amp; Mission Log:</b> Plot exam dates, schedule study routes, and track completion.</li>
-          <li><b>Mission Archive &amp; Music:</b> Store PDFs/notes offline with a dedicated reading timer, and play local audio across screens.</li>
-          <li><b>Persistent Presence:</b> I hover in the lower-right bay on every station. Open my bay to talk, inspect me, or tune my humour and honesty.</li>
-        </ul>
-        <button class="btn primary" id="tarsIntroAckBtn" type="button">ENTER MISSION CONTROL ↗</button>
-      </div>
-    </div>
-  </div>
-</div>
 
 <!-- ==================== ADD OBJECTIVE MODAL ==================== -->
 <div class="modal-back" id="taskModal">

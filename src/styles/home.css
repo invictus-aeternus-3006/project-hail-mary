@@ -1,0 +1,260 @@
+/* =====================================================================
+   HOME — the companion screen after the intro.
+   He stands centre stage under the black hole; the bar opens the app
+   as a glass sheet over him.
+   ===================================================================== */
+
+/* ATLAS is retired */
+.atlas-dock,
+.atlas-bay { display: none !important; }
+
+.home {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+}
+.home-stage {
+  position: absolute;
+  inset: 0;
+  cursor: default;
+}
+.figure-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* a soft spotlight under him so the gold reads against the starfield */
+.home::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  width: min(90vw, 980px);
+  height: 70vh;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0) 62%);
+  pointer-events: none;
+}
+
+.home-hud {
+  position: absolute;
+  top: 26px;
+  left: 30px;
+  z-index: 2;
+  pointer-events: none;
+}
+.home-id { display: grid; gap: 6px; }
+.home-id b {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.32em;
+  color: var(--amber);
+}
+.home-id span {
+  font: 500 12px var(--sans);
+  letter-spacing: 0.12em;
+  color: #b9b4aa;
+}
+
+.home-name {
+  position: absolute;
+  left: 50%;
+  bottom: 214px;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.home-name span {
+  font: 700 12px var(--mono);
+  letter-spacing: 0.5em;
+  color: rgba(255, 226, 184, 0.75);
+  transition: color 0.6s ease, text-shadow 0.6s ease;
+}
+.home-name i {
+  font: 600 9.5px var(--mono);
+  font-style: normal;
+  letter-spacing: 0.24em;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #8d8a84;
+  transition: color 0.6s ease, border-color 0.6s ease;
+}
+body.companion-awake .home-name span { color: #ffe9c7; text-shadow: 0 0 18px rgba(255, 200, 130, 0.6); }
+body.companion-awake .home-name i { color: var(--gold); border-color: rgba(243, 180, 106, 0.45); }
+
+.home-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 158px;
+  transform: translate(-50%, 8px);
+  z-index: 2;
+  width: min(640px, calc(100vw - 48px));
+  margin: 0;
+  text-align: center;
+  font: 500 15px/1.55 var(--sans);
+  color: #f3ede2;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.9);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.home-caption.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------------- the dock: ask line + topic bar ---------------- */
+.home-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(720px, calc(100vw - 24px));
+}
+.home-ask {
+  display: flex;
+  align-items: center;
+  width: min(560px, 100%);
+  padding: 5px 5px 5px 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 40px -18px rgba(0, 0, 0, 0.9);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.home-ask:focus-within {
+  border-color: rgba(243, 180, 106, 0.55);
+  box-shadow: 0 0 0 4px rgba(243, 180, 106, 0.12), 0 16px 40px -18px rgba(0, 0, 0, 0.9);
+}
+.home-ask input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #f4f1ea;
+  font: 500 14px var(--sans);
+  padding: 9px 0;
+}
+.home-ask input::placeholder { color: #807c75; }
+.home-ask button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  cursor: pointer;
+  color: #1d1206;
+  font: 700 15px var(--sans);
+  background: linear-gradient(180deg, #ffd9a1, #e0974a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.home-bar {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 22px 50px -22px rgba(0, 0, 0, 0.95);
+}
+.home-bar-btn {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  min-width: 78px;
+  padding: 10px 12px 8px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: #a6a39c;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.home-bar-btn svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-bar-btn span { font: 600 11px var(--sans); letter-spacing: 0.03em; }
+.home-bar-btn:hover,
+.home-bar-btn:focus-visible {
+  color: #fff3df;
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateY(-3px);
+}
+.home-bar-btn:hover svg { filter: drop-shadow(0 0 8px rgba(255, 200, 130, 0.7)); }
+
+@media (max-width: 640px) {
+  .home-bar-btn { min-width: 0; flex: 1; padding: 9px 4px 7px; }
+  .home-bar-btn span { font-size: 10px; }
+  .home-name { bottom: 196px; }
+  .home-caption { bottom: 146px; font-size: 14px; }
+  .home-hud { left: 18px; top: 18px; }
+}
+
+/* ---------------- the app opens as a sheet over him ---------------- */
+#app > .app-sheet {
+  display: none;
+}
+body.sheet-open #app > .app-sheet {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  max-width: none;
+  margin: 0;
+  overflow-y: auto;
+  padding: 18px max(18px, calc((100vw - 1180px) / 2)) 80px;
+  background: rgba(4, 5, 8, 0.6);
+  -webkit-backdrop-filter: blur(26px) saturate(140%);
+  backdrop-filter: blur(26px) saturate(140%);
+  animation: sheetIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes sheetIn { from { opacity: 0; transform: translateY(28px); } }
+body.sheet-open .home-dock,
+body.sheet-open .home-caption { visibility: hidden; }
+
+.sheet-close {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: inline-flex;
+  margin: 0 0 12px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 22, 28, 0.7);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  color: #e9e5dc;
+  font: 700 11px var(--mono);
+  letter-spacing: 0.2em;
+  cursor: pointer;
+}
+.sheet-close:hover { border-color: rgba(243, 180, 106, 0.6); color: #fff; }
+
+/* the Spotify mini bar moves to the top on the home screen (the record player replaces it later) */
+body:not(.sheet-open) .np-bar { top: 18px; bottom: auto; }
+@media (prefers-reduced-motion: reduce) {
+  body.sheet-open #app > .app-sheet { animation: none; }
+}
+
+/* while he talks the caption takes the name plate's place */
+.home-name { transition: opacity 0.4s ease; }
+body.captioning .home-name { opacity: 0; }
+.home-caption { bottom: 150px; }
