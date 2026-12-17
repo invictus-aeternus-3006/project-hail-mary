@@ -1,13 +1,13 @@
 {
-  "name": "PROJECT HAIL MARY",
-  "short_name": "HAIL MARY",
-  "description": "Offline-first interstellar exam preparation and study command centre.",
+  "name": "Project Hail Mary",
+  "short_name": "Hail Mary",
+  "description": "A private, offline study companion for the weeks before your examinations.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#050914",
-  "theme_color": "#050914",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "icons": [
     {
       "src": "./icons/icon.svg",

@@ -2,7 +2,7 @@
   "name": "project-hail-mary",
   "version": "0.2.0",
   "private": true,
-  "description": "PROJECT HAIL MARY — Offline-first exam preparation and study command centre",
+  "description": "Project Hail Mary: a private, offline study companion for the weeks before your examinations",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -660,7 +660,7 @@ body.can-undo .home-name { bottom: 254px; }
 .record-more { width: 100%; }
 
 @media (max-width: 640px) {
-  .record { top: 16px; right: 16px; gap: 10px; }
+  .record { top: 16px; right: 24px; gap: 10px; }
   .record-disc { width: 62px; height: 62px; }
   .record-arm { height: 42px; }
   .record-text { max-width: 130px; }
