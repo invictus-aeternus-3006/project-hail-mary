@@ -60,7 +60,14 @@
         <span class="record-arm" aria-hidden="true"></span>
       </button>
       <div class="record-menu" id="recordMenu" hidden>
-        <div class="record-menu-kicker">Ambience, made here</div>
+        <div class="record-menu-kicker">Your music</div>
+        <div class="record-music" id="recordMusicRow">
+          <button type="button" class="record-mini" id="recordPrev" aria-label="Previous song">‹</button>
+          <span class="record-song" id="recordSong">No songs added yet</span>
+          <button type="button" class="record-mini" id="recordNext" aria-label="Next song">›</button>
+        </div>
+        <button type="button" class="record-more record-add" id="recordAdd">Add music</button>
+        <div class="record-menu-kicker record-gap">Ambience, made here</div>
         <div class="record-choices" id="recordChoices">
           <button type="button" data-noise="brown">Brown</button>
           <button type="button" data-noise="pink">Pink</button>
@@ -68,7 +75,7 @@
           <button type="button" data-noise="rain">Rain</button>
         </div>
         <label class="record-vol">Volume <input type="range" id="recordVolume" class="noise-volume" min="0" max="1" step="0.02"></label>
-        <button type="button" class="record-more" id="recordMusic">Spotify &amp; your music</button>
+        <button type="button" class="record-more" id="recordMusic">Open Music</button>
       </div>
     </div>
     <div class="home-name"><span id="homeName">COMPANION</span><i id="homeState">ASLEEP</i></div>
@@ -313,6 +320,52 @@
         </div>
       </header>
 
+      <div class="music-local">
+        <div class="panel">
+          <div class="music-deck">
+            <div class="vinyl-stage">
+              <div class="vinyl-disc" id="vinylDisc" aria-hidden="true">
+                <div class="vinyl-grooves"></div>
+                <div class="vinyl-label">
+                  <span>Collection</span>
+                  <small>AUDIO</small>
+                </div>
+                <div class="vinyl-spindle"></div>
+              </div>
+            </div>
+            <div class="music-controls-panel">
+              <div class="kicker">On this device</div>
+              <h3 id="trackTitle" class="track-title">Nothing loaded</h3>
+              <p class="small muted" id="trackMeta">Select local audio files from your device to build an offline queue.</p>
+
+              <div class="audio-seek-row">
+                <span class="mono-time" id="audioCurrentTime">00:00</span>
+                <input type="range" id="audioSeek" min="0" max="100" value="0" aria-label="Seek audio">
+                <span class="mono-time" id="audioDuration">00:00</span>
+              </div>
+
+              <div class="audio-btn-row">
+                <button class="btn" id="audioPrevBtn" type="button">Previous</button>
+                <button class="btn primary" id="audioPlayPauseBtn" type="button">Play</button>
+                <button class="btn" id="audioNextBtn" type="button">Next</button>
+                <label class="small muted" style="display:flex;align-items:center;gap:6px;margin-left:auto">
+                  Volume <input type="range" id="audioVolume" min="0" max="1" step="0.05" value="0.8" style="width:80px">
+                </label>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+                <label class="btn" for="localAudioInput" style="cursor:pointer">Add music</label>
+                <input type="file" id="localAudioInput" accept="audio/*" multiple class="hide">
+              </div>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+          <h3 class="sub-h">Up next</h3>
+          <div id="audioQueueList"></div>
+        </div>
+
+      </div>
       <div class="panel ambience-card">
         <div class="section-head"><h3>Ambience</h3><span>Made on this device · loops forever</span></div>
         <div class="record-choices ambience-choices">
@@ -322,9 +375,12 @@
           <button type="button" data-noise="rain">Rain</button>
         </div>
         <label class="record-vol">Volume <input type="range" class="noise-volume" min="0" max="1" step="0.02"></label>
-        <p class="small muted">It plays on the record in the corner of his screen. When a song starts on Spotify, it makes way.</p>
+        <p class="small muted">It plays on the record in the corner of his screen. When one of your songs starts, it makes way.</p>
       </div>
 
+      <details class="sp-fold" id="spFold">
+        <summary><span class="sp-fold-title">Spotify</span><span class="sp-fold-note" id="spFoldNote">Needs Spotify Premium</span></summary>
+        <p class="small muted sp-fold-why">Spotify only lets apps like this one see or control what you play when the account that created the app has Premium. On a free account it refuses, so this stays folded away until you need it.</p>
       <div class="panel spotify-card" id="spotifyCard">
         <div class="sp-ambient" id="spAmbient" aria-hidden="true"></div>
 
@@ -376,52 +432,8 @@
         </div>
       </div>
 
-      <div class="music-local">
-        <div class="panel">
-          <div class="music-deck">
-            <div class="vinyl-stage">
-              <div class="vinyl-disc" id="vinylDisc" aria-hidden="true">
-                <div class="vinyl-grooves"></div>
-                <div class="vinyl-label">
-                  <span>Collection</span>
-                  <small>AUDIO</small>
-                </div>
-                <div class="vinyl-spindle"></div>
-              </div>
-            </div>
-            <div class="music-controls-panel">
-              <div class="kicker">On this device</div>
-              <h3 id="trackTitle" class="track-title">Nothing loaded</h3>
-              <p class="small muted" id="trackMeta">Select local audio files from your device to build an offline queue.</p>
+      </details>
 
-              <div class="audio-seek-row">
-                <span class="mono-time" id="audioCurrentTime">00:00</span>
-                <input type="range" id="audioSeek" min="0" max="100" value="0" aria-label="Seek audio">
-                <span class="mono-time" id="audioDuration">00:00</span>
-              </div>
-
-              <div class="audio-btn-row">
-                <button class="btn" id="audioPrevBtn" type="button">Previous</button>
-                <button class="btn primary" id="audioPlayPauseBtn" type="button">Play</button>
-                <button class="btn" id="audioNextBtn" type="button">Next</button>
-                <label class="small muted" style="display:flex;align-items:center;gap:6px;margin-left:auto">
-                  Volume <input type="range" id="audioVolume" min="0" max="1" step="0.05" value="0.8" style="width:80px">
-                </label>
-              </div>
-
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-                <label class="btn" for="localAudioInput" style="cursor:pointer">Add music</label>
-                <input type="file" id="localAudioInput" accept="audio/*" multiple class="hide">
-              </div>
-            </div>
-          </div>
-
-          <div class="divider"></div>
-          <h3 class="sub-h">Up next</h3>
-          <div id="audioQueueList"></div>
-        </div>
-
-      </div>
     </section>
 
     <!-- 06 / SYSTEMS & SYNC -->

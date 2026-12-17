@@ -180,3 +180,40 @@ input[type='file'].input { padding: 10px 0; font: 300 13px var(--sans); }
 }
 .dock-qr svg { display: block; width: 100%; height: auto; }
 .dock-step { font: italic 400 18px/1.35 var(--serif); color: var(--lx-gold-hi, #f6dfba); margin: 0 0 8px; }
+
+/* ---------- Spotify, folded away until it is needed ---------- */
+.sp-fold { margin-top: 22px; border-top: 1px solid rgba(233, 192, 138, 0.18); }
+.sp-fold > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 16px 2px;
+  list-style: none;
+  cursor: pointer;
+}
+.sp-fold > summary::-webkit-details-marker { display: none; }
+.sp-fold > summary::after { content: '+'; margin-left: auto; font: 300 20px var(--sans); color: var(--lx-gold, #e9c08a); transition: transform 0.3s ease; }
+.sp-fold[open] > summary::after { transform: rotate(45deg); }
+.sp-fold-title { font: italic 500 20px var(--serif); color: var(--lx-gold-hi, #f6dfba); }
+.sp-fold-note { font: 400 9.5px var(--sans); letter-spacing: 0.3em; text-transform: uppercase; color: var(--lx-ivory-dim, #7d7466); }
+.sp-fold-why { margin: 0 0 16px; max-width: 640px; }
+
+/* ---------- your music, in the record's menu ---------- */
+.record-music { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; gap: 8px; margin: 12px 0 10px; }
+.record-song { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font: italic 400 16px var(--serif); color: var(--lx-gold-hi, #f6dfba); }
+.record-music.empty .record-song { color: var(--lx-ivory-dim, #7d7466); }
+.record-music.empty .record-mini { visibility: hidden; }
+.record-mini {
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(255, 220, 170, 0.2);
+  border-radius: 50%;
+  background: transparent;
+  color: #f3eee5;
+  font: 300 20px/1 var(--serif);
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.25s;
+}
+.record-mini:hover { border-color: rgba(255, 194, 122, 0.6); box-shadow: 0 0 0 4px rgba(255, 194, 122, 0.12); }
+.record-add { margin-bottom: 4px; }
+.record-gap { margin-top: 18px; }

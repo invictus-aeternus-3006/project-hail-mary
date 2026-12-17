@@ -2341,6 +2341,15 @@ async function bootstrap(): Promise<void> {
   // ==================== SPOTIFY NOW PLAYING ====================
   let np: NowPlaying | null = null;
 
+  // your own music files (the local player); declared here so the record can use them
+  const audioEl = new Audio();
+  audioEl.volume = 0.8;
+  const audioQueue: LocalAudioTrack[] = [];
+  let audioIndex = -1;
+  const songName = (name: string) => name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ');
+  const localLoaded = () => audioIndex >= 0 && !!audioQueue[audioIndex];
+  const localPlaying = () => localLoaded() && !audioEl.paused;
+
   // ==================== THE RECORD PLAYER ====================
   // Shows the Spotify track when one is playing; otherwise plays sound generated on this device.
   const noise = createNoisePlayer();
@@ -2359,7 +2368,14 @@ async function bootstrap(): Promise<void> {
     };
     const label = $('recordLabel');
     let spinning = false;
-    if (spotifyOnRecord() && np) {
+    const song = localLoaded() ? songName(audioQueue[audioIndex].name) : '';
+    if (localPlaying()) {
+      spinning = true;
+      set('recordKicker', 'Your music');
+      set('recordTitle', song);
+      set('recordSub', audioQueue.length > 1 ? `${audioIndex + 1} of ${audioQueue.length}` : 'Playing');
+      if (label) label.style.backgroundImage = '';
+    } else if (spotifyOnRecord() && np) {
       spinning = true;
       set('recordKicker', 'Spotify');
       set('recordTitle', np.title);
@@ -2370,6 +2386,11 @@ async function bootstrap(): Promise<void> {
       set('recordKicker', 'On the record');
       set('recordTitle', NOISE_LABEL[noise.color()]);
       set('recordSub', 'Looping softly');
+      if (label) label.style.backgroundImage = '';
+    } else if (localLoaded()) {
+      set('recordKicker', 'Your music · paused');
+      set('recordTitle', song);
+      set('recordSub', 'Press the record to play');
       if (label) label.style.backgroundImage = '';
     } else if (isSpotifyConnected() && np) {
       set('recordKicker', 'Spotify · paused');
@@ -2383,17 +2404,40 @@ async function bootstrap(): Promise<void> {
       if (label) label.style.backgroundImage = '';
     }
     recordEl.classList.toggle('is-spinning', spinning);
+    const songEl = $('recordSong');
+    if (songEl) songEl.textContent = song || 'No songs added yet';
+    $('recordMusicRow')?.classList.toggle('empty', !audioQueue.length);
     recordEl.classList.toggle('is-spotify', isSpotifyConnected() && !!np && (spinning ? spotifyOnRecord() : !noise.isPlaying()));
     document.querySelectorAll<HTMLButtonElement>('[data-noise]').forEach((b) => {
       b.classList.toggle('on', noise.isPlaying() && b.dataset.noise === noise.color());
     });
   }
-  noise.onChange(renderRecord);
+  // one sound at a time: your music and the ambience make way for each other
+  noise.onChange(() => {
+    if (noise.isPlaying() && localPlaying()) audioEl.pause();
+    renderRecord();
+  });
+  audioEl.addEventListener('play', () => {
+    if (noise.isPlaying()) noise.stop();
+    renderRecord();
+  });
+  audioEl.addEventListener('pause', renderRecord);
+  $('recordPrev')?.addEventListener('click', () => {
+    if (audioQueue.length) playTrackAt((Math.max(audioIndex, 0) - 1 + audioQueue.length) % audioQueue.length);
+  });
+  $('recordNext')?.addEventListener('click', () => {
+    if (audioQueue.length) playTrackAt((audioIndex + 1) % audioQueue.length);
+  });
+  $('recordAdd')?.addEventListener('click', () => $('localAudioInput')?.click());
   $('recordDisc')?.addEventListener('click', async () => {
-    if (spotifyOnRecord()) {
+    if (localPlaying()) {
+      audioEl.pause();
+    } else if (spotifyOnRecord()) {
       await spotifyAction('pause');
     } else if (noise.isPlaying()) {
       noise.stop();
+    } else if (localLoaded()) {
+      void audioEl.play();
     } else if (isSpotifyConnected() && np) {
       await spotifyAction('play');
     } else {
@@ -2500,8 +2544,11 @@ async function bootstrap(): Promise<void> {
   }
 
   let spotifyRefused = false;
+  let spotifyRetryAt = 0;
   async function pollSpotify(): Promise<void> {
     if (!isSpotifyConnected() || document.hidden) return;
+    // Spotify refused (owner has no Premium): ask again only every few hours, not every 5 s
+    if (spotifyRefused && Date.now() < spotifyRetryAt) return;
     const r = await fetchNowPlaying();
     const refused = r === 'owner-premium';
     if (refused !== spotifyRefused) {
@@ -2513,9 +2560,11 @@ async function bootstrap(): Promise<void> {
         n.textContent = refused
           ? 'Spotify now only answers developer apps whose owner (the account that created the app in the developer dashboard) has Premium. Your link is fine; Spotify simply will not share what is playing until that account has Premium, and it can take a few hours to take effect after upgrading.'
           : 'Start a song in Spotify on any device and it appears here within a few seconds.';
-      if (refused) atlasSay('Spotify is refusing to talk to me: it only allows apps whose owner has Premium. Your link is fine. Until then, the record can play ambience, and your own music files play in Music.');
     }
+    const foldNote = $('spFoldNote');
+    if (foldNote) foldNote.textContent = refused ? 'Linked, but Spotify needs Premium' : 'Linked';
     if (refused) {
+      spotifyRetryAt = Date.now() + 3 * 3600 * 1000;
       np = null;
       renderSpotify();
       return;
@@ -2838,10 +2887,6 @@ async function bootstrap(): Promise<void> {
   }
 
   // ==================== LOCAL MUSIC PLAYER (PERSISTENT ACROSS NAV) ====================
-  const audioEl = new Audio();
-  audioEl.volume = 0.8;
-  const audioQueue: LocalAudioTrack[] = [];
-  let audioIndex = -1;
 
   function renderAudioUi(): void {
     const vinyl = $('vinylDisc');
@@ -2855,7 +2900,7 @@ async function bootstrap(): Promise<void> {
     if (playBtn) playBtn.textContent = isPlaying ? 'Pause' : 'Play';
 
     if (audioIndex >= 0 && audioQueue[audioIndex]) {
-      if (titleEl) titleEl.textContent = audioQueue[audioIndex].name;
+      if (titleEl) titleEl.textContent = songName(audioQueue[audioIndex].name);
       if (metaEl) metaEl.textContent = isPlaying ? 'PLAYING FROM LOCAL DEVICE' : 'PAUSED';
     }
 
@@ -2864,7 +2909,7 @@ async function bootstrap(): Promise<void> {
         ? audioQueue
             .map(
               (t, idx) => `<div class="exam-row">
-                <span style="${idx === audioIndex ? 'color:var(--gold);font-weight:600' : ''}">${escHtml(t.name)}</span>
+                <span style="${idx === audioIndex ? 'color:var(--gold);font-weight:600' : ''}">${escHtml(songName(t.name))}</span>
                 <button class="btn ghost" data-play-idx="${idx}" type="button">${
                   idx === audioIndex && isPlaying ? 'PLAYING' : 'PLAY'
                 }</button>
@@ -2884,6 +2929,7 @@ async function bootstrap(): Promise<void> {
   function playTrackAt(idx: number): void {
     if (idx < 0 || idx >= audioQueue.length) return;
     audioIndex = idx;
+    renderRecord();
     audioEl.src = audioQueue[idx].url;
     void audioEl.play();
     renderAudioUi();
