@@ -518,3 +518,116 @@ a {
   #introTitle { letter-spacing: 0.1em; }
   #introTitle.shown span { letter-spacing: 0.1em; }
 }
+
+/* ---------- legibility: a deep pool of dark behind the words, and firmer type ---------- */
+.intro-copy::before {
+  inset: -30% -42%;
+  background:
+    radial-gradient(ellipse 46% 44% at 50% 50%, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.86) 38%, rgba(0, 0, 0, 0.55) 62%, transparent 80%);
+  filter: blur(14px);
+}
+/* the disc behind the words is softened, so letters never sit on bright streaks */
+.intro-copy::after {
+  content: '';
+  position: absolute;
+  inset: -6% -14%;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  -webkit-backdrop-filter: blur(5px) brightness(0.7);
+  backdrop-filter: blur(5px) brightness(0.7);
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 45%, transparent 75%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 45%, transparent 75%);
+}
+#introTitle span { color: #fbf4e8; text-shadow: 0 0 1px #000, 0 2px 4px rgba(0, 0, 0, 0.9), 0 0 30px rgba(0, 0, 0, 0.85), 0 0 22px rgba(255, 214, 160, 0.18); }
+#introTitle .it-2 { color: #f1d6a8; }
+.intro-motto {
+  font-weight: 500;
+  font-size: clamp(18px, 2.1vw, 22px);
+  color: #f8f1e4;
+  text-shadow: 0 0 1px #000, 0 1px 3px #000, 0 0 18px rgba(0, 0, 0, 0.95);
+}
+.intro-motto b { font-weight: 600; color: #f3cf98; }
+.intro-count small { font-size: 16px; font-weight: 500; color: rgba(248, 241, 228, 0.86); text-shadow: 0 1px 3px #000, 0 0 14px #000; }
+.intro-enter-ring { background: radial-gradient(120% 140% at 0% 50%, rgba(255, 196, 120, 0.18), transparent 55%), rgba(0, 0, 0, 0.78); }
+.intro-enter-word { color: #fbe7c6; font-weight: 600; }
+.intro-install { font-size: 16px; font-weight: 500; color: rgba(243, 207, 152, 0.95); text-shadow: 0 1px 3px #000, 0 0 12px #000; }
+
+
+/* =====================================================================
+   The split-flap board
+   ===================================================================== */
+.flap-board { display: flex; align-items: flex-start; justify-content: center; gap: clamp(6px, 1.4vw, 14px); }
+.flap-group { display: grid; justify-items: center; gap: 7px; }
+.flap-pair { display: flex; gap: 3px; }
+.flap-group i {
+  font: normal 500 9.5px var(--sans);
+  letter-spacing: 0.36em;
+  padding-left: 0.36em;
+  text-transform: uppercase;
+  color: rgba(243, 207, 152, 0.92);
+  text-shadow: 0 1px 3px #000;
+}
+.flap-sep { width: 4px; height: clamp(40px, 5.4vw, 56px); display: grid; align-content: center; gap: 10px; }
+.flap-sep::before, .flap-sep::after { content: ''; width: 4px; height: 4px; border-radius: 50%; background: rgba(233, 192, 138, 0.7); box-shadow: 0 0 6px rgba(255, 190, 110, 0.5); }
+.flap {
+  --h: clamp(40px, 5.4vw, 56px);
+  position: relative;
+  display: block;
+  width: calc(var(--h) * 0.74);
+  height: var(--h);
+  perspective: 300px;
+  border-radius: 5px;
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(233, 192, 138, 0.22);
+}
+.flap-half {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+  background: linear-gradient(180deg, #1a1612, #0d0b09);
+  backface-visibility: hidden;
+}
+.flap-half b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--h);
+  display: grid;
+  place-items: center;
+  font: 500 calc(var(--h) * 0.72) / 1 var(--serif);
+  font-variant-numeric: lining-nums tabular-nums;
+  color: #f6e6c8;
+  text-shadow: 0 0 14px rgba(255, 196, 120, 0.25);
+}
+.flap-top, .flap-fold-top { top: 0; border-radius: 5px 5px 0 0; transform-origin: 50% 100%; }
+.flap-top b, .flap-fold-top b { top: 0; }
+.flap-bot, .flap-fold-bot { bottom: 0; border-radius: 0 0 5px 5px; transform-origin: 50% 0; background: linear-gradient(180deg, #0f0d0a, #080706); }
+.flap-bot b, .flap-fold-bot b { bottom: 0; }
+/* the seam: a gold hairline across the middle */
+.flap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% - 0.5px);
+  height: 1px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.9), rgba(233, 192, 138, 0.45), rgba(0, 0, 0, 0.9));
+  z-index: 4;
+}
+.flap-fold-top, .flap-fold-bot { visibility: hidden; z-index: 3; }
+.flap.flipping .flap-fold-top { visibility: visible; animation: flapFall var(--flip-ms, 300ms) ease-in forwards; }
+.flap.flipping .flap-fold-bot { visibility: visible; animation: flapLand var(--flip-ms, 300ms) ease-out forwards; }
+@keyframes flapFall {
+  0% { transform: rotateX(0deg); filter: brightness(1); }
+  50%, 100% { transform: rotateX(-90deg); filter: brightness(0.5); }
+}
+@keyframes flapLand {
+  0%, 50% { transform: rotateX(90deg); filter: brightness(1.5); }
+  100% { transform: rotateX(0deg); filter: brightness(1); }
+}
+@media (max-width: 520px) {
+  .flap { --h: 38px; }
+  .flap-group i { font-size: 8px; letter-spacing: 0.26em; }
+}

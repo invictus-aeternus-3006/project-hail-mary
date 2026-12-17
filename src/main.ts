@@ -18,6 +18,7 @@ import { formatBytes, getStorageQuotaInfo, requestPersistentStorage } from './st
 import { registerServiceWorker } from './pwa/registerSw';
 import { prefersReducedMotion } from './features/particleSequence';
 import { mountGargantuaIntro, type GargantuaController } from './features/gargantuaIntro';
+import { mountFlapBoard, type FlapBoard } from './features/flapBoard';
 import {
   answerTarsQuery,
   buildReturningBriefing,
@@ -310,17 +311,20 @@ async function bootstrap(): Promise<void> {
     $('introTitle')?.classList.add('shown');
   }
 
+  let flaps: FlapBoard | null = null;
   function updateDDay(): void {
     const target = new Date('2026-12-22T09:30:00+05:30').getTime();
     const diff = Math.max(0, target - Date.now());
-    const set = (id: string, v: number) => {
-      const el = $(id);
-      if (el && el.textContent !== pad2(v)) el.textContent = pad2(v);
-    };
-    set('cdD', Math.floor(diff / 86400000));
-    set('cdH', Math.floor((diff % 86400000) / 3600000));
-    set('cdM', Math.floor((diff % 3600000) / 60000));
-    set('cdS', Math.floor((diff % 60000) / 1000));
+    if (!flaps) {
+      const root = $('flapBoard');
+      if (root) flaps = mountFlapBoard(root, reduced);
+    }
+    flaps?.show(
+      Math.floor(diff / 86400000),
+      Math.floor((diff % 86400000) / 3600000),
+      Math.floor((diff % 3600000) / 60000),
+      Math.floor((diff % 60000) / 1000)
+    );
     if (diff === 0) {
       const when = $('cdWhen');
       if (when) when.textContent = 'Today is the day';
@@ -339,6 +343,7 @@ async function bootstrap(): Promise<void> {
       introEl.classList.remove('sequence-running');
       introEl.classList.add('intro-settled');
       typeMissionTitle();
+      window.setTimeout(() => flaps?.flutter(), 250);
     });
   }
 
