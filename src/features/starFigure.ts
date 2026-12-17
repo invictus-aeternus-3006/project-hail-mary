@@ -38,15 +38,15 @@ export interface FigureController {
   destroy: () => void;
 }
 
-const COUNTS = { surface: 56000, eye: 300 };
+const COUNTS = { surface: 50000, eye: 300 };
 
 /* ------------------------------ the sculpture ------------------------------ */
 // One smooth signed-distance surface: head (cranium + tapered jaw, brow, eye sockets, nose, chin),
 // a long slender neck, and sloping shoulders blending into the chest. Stars are sampled evenly on
 // the surface, each with its normal, so the shader can light the outline and leave the inside dark.
 // Units: crown ≈ 1.52, chin ≈ 0.62, shoulders ≈ 0.34, the chest runs off the bottom of the frame.
-const EYE_Y = 0.955;
-const EYE_X = 0.15;
+const EYE_Y = 1.065;
+const EYE_X = 0.145;
 
 function rand(): number {
   return Math.random();
@@ -90,16 +90,16 @@ function figureSdf(x: number, y: number, z: number, detail = true): number {
   );
   head = smin(head, sdEllipsoid(x, y, z, 0, 0.695, 0.215, 0.08, 0.06, 0.06), 0.05); // chin
   if (detail) {
-    head = smin(head, sdEllipsoid(x, y, z, 0, 0.885, 0.37, 0.045, 0.1, 0.062), 0.035); // nose
+    head = smin(head, sdEllipsoid(x, y, z, 0, 0.935, 0.375, 0.043, 0.095, 0.058), 0.035); // nose
     // shallow eye sockets
-    head = smax(head, -sdEllipsoid(x, y, z, EYE_X, EYE_Y, 0.39, 0.08, 0.035, 0.045), 0.05);
-    head = smax(head, -sdEllipsoid(x, y, z, -EYE_X, EYE_Y, 0.39, 0.08, 0.035, 0.045), 0.05);
+    head = smax(head, -sdEllipsoid(x, y, z, EYE_X, EYE_Y, 0.415, 0.078, 0.034, 0.045), 0.05);
+    head = smax(head, -sdEllipsoid(x, y, z, -EYE_X, EYE_Y, 0.415, 0.078, 0.034, 0.045), 0.05);
   }
 
   const neck = sdCapsule(x, y, z, 0, 0.3, -0.035, 0, 0.84, -0.02, 0.132);
-  const shoulders = sdCapsule(x, y, z, -0.9, 0.12, -0.03, 0.9, 0.12, -0.03, 0.26);
-  const chest = sdRoundBox(x, y, z, 0, -0.62, -0.02, 0.9, 0.66, 0.2, 0.2);
-  const pecs = sdEllipsoid(x, y, z, 0, -0.08, 0.06, 0.78, 0.36, 0.26);
+  const shoulders = sdCapsule(x, y, z, -0.7, 0.11, -0.03, 0.7, 0.11, -0.03, 0.25);
+  const chest = sdRoundBox(x, y, z, 0, -0.62, -0.02, 0.72, 0.66, 0.19, 0.18);
+  const pecs = sdEllipsoid(x, y, z, 0, -0.08, 0.06, 0.62, 0.34, 0.25);
   const body = smin(smin(shoulders, chest, 0.24), pecs, 0.2);
   return smin(smin(head, neck, 0.09), body, 0.3);
 }
@@ -129,7 +129,7 @@ function project(p: THREE.Vector3, n: THREE.Vector3): void {
 function surfacePoint(p: THREE.Vector3, n: THREE.Vector3): void {
   const shell = 0.03;
   for (;;) {
-    p.set(-1.32 + rand() * 2.64, -1.1 + rand() * 2.67, -0.48 + rand() * 1.0);
+    p.set(-1.08 + rand() * 2.16, -1.1 + rand() * 2.67, -0.46 + rand() * 0.98);
     if (Math.abs(figureSdf(p.x, p.y, p.z)) > shell) continue;
     project(p, n);
     sdfNormal(p.x, p.y, p.z, n, false); // light by the smooth form
@@ -454,7 +454,7 @@ export function createStarFigure(
     // crown near the top, cropped at the chest (y ≈ -0.3 at the bottom edge), shoulders in view
     const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const distH = 2.2 / (2 * tanH);
-    const distW = 2.75 / (2 * tanH * camera.aspect);
+    const distW = 2.35 / (2 * tanH * camera.aspect);
     const dist = Math.max(distH, distW);
     camera.position.set(0, LOOK_Y + 0.04, dist);
     camera.lookAt(0, LOOK_Y, 0);
