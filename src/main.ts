@@ -1,6 +1,7 @@
 import './styles/fonts.css';
 import './styles/main.css';
 import './styles/restyle.css';
+import './styles/glass.css';
 
 import {
   clearAllMissionData,
@@ -24,6 +25,33 @@ import {
   type ScreenId,
 } from './features/tars';
 import { createCompanion, type CompanionController, type CompanionState } from './features/companion3d';
+import {
+  ensurePermission,
+  entriesFromFileList,
+  groupIntoDossiers,
+  KIND_LABEL,
+  loadHandle,
+  pickFolder,
+  saveHandle,
+  scanDirectory,
+  supportsFolderAccess,
+  type DirHandle,
+  type FileKind,
+  type VaultEntry,
+} from './features/folderVault';
+import {
+  beginLogin as spotifyLogin,
+  completeLoginFromUrl as spotifyCompleteLogin,
+  control as spotifyControl,
+  disconnect as spotifyDisconnect,
+  fetchNowPlaying,
+  getClientId as spotifyClientId,
+  isConnected as isSpotifyConnected,
+  needsLoopbackSwitch,
+  redirectUri as spotifyRedirectUri,
+  setClientId as setSpotifyClientId,
+  type NowPlaying,
+} from './features/spotify';
 import type { ArchiveFileMeta, Exam, MissionState, MissionTask, StudySession } from './types/mission';
 import {
   formatDisplayDate,
@@ -184,6 +212,9 @@ async function bootstrap(): Promise<void> {
     console.error('IndexedDB initialisation failed:', err);
     showToast('Storage warning: IndexedDB unavailable in this browser context.');
   }
+
+  // If this load is Spotify's redirect back, finish the login (then clean the URL)
+  const spotifyLoginResult = await spotifyCompleteLogin();
 
   async function save(): Promise<void> {
     if (db) {
@@ -1072,9 +1103,13 @@ async function bootstrap(): Promise<void> {
       showToast('PDF binary not found in local vault.');
       return;
     }
+    openPdfBlob(record.blob, meta.id, meta.name, meta.subject || 'General');
+  }
+
+  function openPdfBlob(blob: Blob, id: string, name: string, subject: string): void {
     if (activePdfUrl) URL.revokeObjectURL(activePdfUrl);
-    activePdfUrl = URL.createObjectURL(record.blob);
-    activePdfId = meta.id;
+    activePdfUrl = URL.createObjectURL(blob);
+    activePdfId = id;
     pdfElapsedSec = 0;
     updatePdfTimerBadge();
     startPdfTimer();
@@ -1084,15 +1119,14 @@ async function bootstrap(): Promise<void> {
     const title = $('pdfReaderTitle');
     const metaEl = $('pdfReaderMeta');
     const pageInput = $('pdfPageBookmark') as HTMLInputElement | null;
-    const positions = loadPdfPositions();
-    const lastPage = positions[meta.id] || 1;
+    const lastPage = loadPdfPositions()[id] || 1;
 
-    if (title) title.textContent = `PDF READER // ${meta.name}`;
-    if (metaEl) metaEl.textContent = `${meta.subject || 'General'} · Last bookmarked page: ${lastPage}`;
+    if (title) title.textContent = name;
+    if (metaEl) metaEl.textContent = `${subject} · bookmarked page ${lastPage}`;
     if (pageInput) pageInput.value = String(lastPage);
     if (frame) frame.src = `${activePdfUrl}#page=${lastPage}`;
     panel?.classList.remove('hide');
-    panel?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
+    panel?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
   }
 
   $('pdfTimerToggle')?.addEventListener('click', () => {
@@ -1253,6 +1287,415 @@ async function bootstrap(): Promise<void> {
 
   $('archiveSearch')?.addEventListener('input', renderArchive);
   $('archiveFilterType')?.addEventListener('change', renderArchive);
+
+  // ==================== ARCHIVE: LINKED FOLDER AS MISSION DOSSIERS ====================
+  let vaultHandle: DirHandle | null = null;
+  let vaultEntries: VaultEntry[] = [];
+  let vaultName = '';
+  let vaultOpen: string | null = null;
+  let vaultNeedsReconnect = false;
+  let vaultScanning = false;
+  const DOSSIER_HUES = ['#f4b86c', '#8fe3ff', '#b9a0ff', '#ff9fb8', '#8ff0c6', '#ffd66e', '#9fb8ff', '#ffb38f'];
+
+  function dossierIcon(hue: string, uid: string): string {
+    return `<svg class="dossier-svg" viewBox="0 0 72 56" aria-hidden="true">
+      <defs>
+        <linearGradient id="dg-${uid}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="${hue}" stop-opacity=".95"/>
+          <stop offset="1" stop-color="${hue}" stop-opacity=".35"/>
+        </linearGradient>
+        <linearGradient id="ds-${uid}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+          <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <path d="M6 10a4 4 0 0 1 4-4h16l6 6h30a4 4 0 0 1 4 4v4H6z" fill="${hue}" opacity=".45"/>
+      <rect x="4" y="16" width="64" height="36" rx="6" fill="url(#dg-${uid})"/>
+      <rect x="4" y="16" width="64" height="36" rx="6" fill="url(#ds-${uid})"/>
+      <ellipse cx="36" cy="34" rx="18" ry="6" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.2" transform="rotate(-14 36 34)"/>
+      <circle cx="36" cy="34" r="5" fill="#fff" fill-opacity=".9"/>
+      <circle cx="52" cy="29" r="1.8" fill="#fff"/>
+    </svg>`;
+  }
+
+  function setVaultStatus(): void {
+    const st = $('vaultStatus');
+    const btn = $('vaultConnectBtn');
+    if (st) {
+      st.textContent = vaultScanning
+        ? 'SCANNING…'
+        : vaultEntries.length
+          ? `${vaultName.toUpperCase()} · ${vaultEntries.length} FILES`
+          : vaultNeedsReconnect
+            ? `${vaultName.toUpperCase()} · ACCESS PAUSED`
+            : 'NO FOLDER LINKED';
+    }
+    if (btn) btn.textContent = vaultNeedsReconnect ? 'RECONNECT' : vaultEntries.length ? 'CHANGE FOLDER' : 'LINK FOLDER';
+    $('vaultRescanBtn')?.classList.toggle('hide', !vaultHandle || vaultNeedsReconnect || !vaultEntries.length);
+  }
+
+  function renderVault(): void {
+    const view = $('vaultView');
+    const crumbs = $('vaultCrumbs');
+    if (!view) return;
+    setVaultStatus();
+    const q = (($('vaultSearch') as HTMLInputElement | null)?.value || '').trim().toLowerCase();
+
+    if (!vaultEntries.length) {
+      if (crumbs) crumbs.innerHTML = '';
+      view.innerHTML = `<div class="vault-empty">
+          ${dossierIcon(DOSSIER_HUES[0], 'empty')}
+          <h3>${vaultNeedsReconnect ? 'Folder access paused' : 'Link your study folder'}</h3>
+          <p>${
+            vaultNeedsReconnect
+              ? 'Your browser asks to re-confirm folder access after a restart. One click and everything is back.'
+              : 'Pick one folder on this computer. Every subfolder becomes a mission dossier. Files stay exactly where they are; the app only reads them.'
+          }</p>
+          <button class="btn primary" data-vault-link type="button">${vaultNeedsReconnect ? 'RECONNECT' : 'LINK FOLDER'}</button>
+        </div>`;
+      view.querySelector('[data-vault-link]')?.addEventListener('click', () => void linkVault());
+      return;
+    }
+
+    const dossiers = groupIntoDossiers(vaultEntries);
+    let shown: VaultEntry[] = [];
+    const row = (e: VaultEntry, i: number) => `<button class="vault-file" data-vf="${i}" type="button">
+        <span class="kind-badge kind-${e.kind}">${KIND_LABEL[e.kind]}</span>
+        <span class="vf-name">${escHtml(e.name)}</span>
+        <span class="vf-path">${escHtml(e.path.slice(1).join(' / ') || e.path[0] || 'root')}</span>
+        <span class="vf-size">${formatBytes(e.size)}</span>
+        <span class="vf-act">${e.kind === 'pdf' ? 'READ' : 'OPEN'} ↗</span>
+      </button>`;
+
+    if (q) {
+      shown = vaultEntries
+        .filter((e) => e.name.toLowerCase().includes(q) || e.path.join('/').toLowerCase().includes(q))
+        .slice(0, 300);
+      if (crumbs) crumbs.innerHTML = `<span>SEARCH · ${shown.length} MATCH${shown.length === 1 ? '' : 'ES'}</span>`;
+      view.innerHTML = shown.length
+        ? `<div class="vault-files">${shown.map(row).join('')}</div>`
+        : '<p class="small muted vault-none">No files match that search.</p>';
+    } else if (vaultOpen !== null && dossiers.some((d) => d.key === vaultOpen)) {
+      const d = dossiers.find((x) => x.key === vaultOpen)!;
+      shown = d.entries;
+      if (crumbs) {
+        crumbs.innerHTML = `<button type="button" data-crumb-root>ALL DOSSIERS</button><i>/</i><span>${escHtml(
+          d.codename
+        )} · ${escHtml(d.title.toUpperCase())}</span>`;
+        crumbs.querySelector('[data-crumb-root]')?.addEventListener('click', () => {
+          vaultOpen = null;
+          renderVault();
+        });
+      }
+      view.innerHTML = `<div class="vault-files">${shown.map(row).join('')}</div>`;
+    } else {
+      vaultOpen = null;
+      if (crumbs) crumbs.innerHTML = `<span>${dossiers.length} DOSSIER${dossiers.length === 1 ? '' : 'S'} · ${formatBytes(
+        vaultEntries.reduce((a, e) => a + e.size, 0)
+      )}</span>`;
+      view.innerHTML = `<div class="dossier-grid">${dossiers
+        .map((d) => {
+          const hue = DOSSIER_HUES[d.index % DOSSIER_HUES.length];
+          const kinds = (Object.entries(d.kinds) as Array<[FileKind, number]>)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([k, n]) => `<span class="kind-badge kind-${k}">${KIND_LABEL[k]} ${n}</span>`)
+            .join('');
+          return `<button class="dossier" type="button" data-dossier="${escHtml(d.key)}" style="--hue:${hue}">
+              <span class="dossier-icon">${dossierIcon(hue, String(d.index))}</span>
+              <span class="dossier-code">${escHtml(d.codename)}</span>
+              <span class="dossier-title">${escHtml(d.title)}</span>
+              <span class="dossier-meta">${d.entries.length} FILE${d.entries.length === 1 ? '' : 'S'} · ${formatBytes(d.size)}</span>
+              <span class="dossier-kinds">${kinds}</span>
+            </button>`;
+        })
+        .join('')}</div>`;
+      view.querySelectorAll<HTMLButtonElement>('[data-dossier]').forEach((b) => {
+        b.addEventListener('click', () => {
+          vaultOpen = b.dataset.dossier ?? '';
+          renderVault();
+          $('vaultView')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+        });
+      });
+    }
+
+    view.querySelectorAll<HTMLButtonElement>('[data-vf]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const e = shown[Number(b.dataset.vf)];
+        if (e) void openVaultEntry(e);
+      });
+    });
+  }
+
+  async function openVaultEntry(e: VaultEntry): Promise<void> {
+    let f: File;
+    try {
+      f = await e.getFile();
+    } catch {
+      showToast('That file moved or is locked. Try RESCAN.');
+      return;
+    }
+    if (e.kind === 'pdf') {
+      openPdfBlob(f, `vault:${[...e.path, e.name].join('/')}`, e.name, e.path[0] || vaultName);
+      return;
+    }
+    const url = URL.createObjectURL(f);
+    window.open(url, '_blank', 'noopener');
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  async function scanVault(): Promise<void> {
+    if (!vaultHandle) return;
+    vaultScanning = true;
+    setVaultStatus();
+    try {
+      vaultEntries = await scanDirectory(vaultHandle);
+    } catch {
+      vaultEntries = [];
+      showToast('Could not read that folder.');
+    }
+    vaultScanning = false;
+    renderVault();
+  }
+
+  async function linkVault(): Promise<void> {
+    if (vaultNeedsReconnect && vaultHandle) {
+      if (await ensurePermission(vaultHandle, true)) {
+        vaultNeedsReconnect = false;
+        await scanVault();
+      }
+      return;
+    }
+    if (!supportsFolderAccess()) {
+      ($('vaultFallbackInput') as HTMLInputElement | null)?.click();
+      return;
+    }
+    const h = await pickFolder();
+    if (!h) return;
+    vaultHandle = h;
+    vaultName = h.name;
+    vaultOpen = null;
+    if (db) await saveHandle(db, STORES.META, h).catch(() => undefined);
+    await scanVault();
+    const n = groupIntoDossiers(vaultEntries).length;
+    atlasSay(`Folder "${vaultName}" linked. I sorted ${vaultEntries.length} files into ${n} dossier${n === 1 ? '' : 's'}.`);
+  }
+
+  async function restoreVault(): Promise<void> {
+    if (!db || !supportsFolderAccess()) {
+      renderVault();
+      return;
+    }
+    try {
+      const h = await loadHandle(db, STORES.META);
+      if (!h) {
+        renderVault();
+        return;
+      }
+      vaultHandle = h;
+      vaultName = h.name;
+      if (await ensurePermission(h, false)) await scanVault();
+      else {
+        vaultNeedsReconnect = true;
+        renderVault();
+      }
+    } catch {
+      renderVault();
+    }
+  }
+
+  $('vaultConnectBtn')?.addEventListener('click', () => void linkVault());
+  $('vaultRescanBtn')?.addEventListener('click', () => void scanVault());
+  $('vaultSearch')?.addEventListener('input', () => renderVault());
+  $('vaultFallbackInput')?.addEventListener('change', (ev) => {
+    const files = (ev.target as HTMLInputElement).files;
+    if (!files || !files.length) return;
+    vaultEntries = entriesFromFileList(files);
+    const first = files[0] as File & { webkitRelativePath?: string };
+    vaultName = (first.webkitRelativePath || 'Folder').split('/')[0];
+    vaultHandle = null;
+    vaultOpen = null;
+    renderVault();
+  });
+
+  // ==================== SPOTIFY NOW PLAYING ====================
+  let np: NowPlaying | null = null;
+  const PLAY_ICON = '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>';
+  const PAUSE_ICON = '<svg viewBox="0 0 24 24"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg>';
+  const fmtMs = (ms: number) => {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    return `${Math.floor(sec / 60)}:${pad2(sec % 60)}`;
+  };
+  const npProgress = () =>
+    np ? Math.min(np.durationMs, np.progressMs + (np.isPlaying ? Date.now() - np.fetchedAt : 0)) : 0;
+
+  function tickSpotify(): void {
+    if (!np) return;
+    const pos = npProgress();
+    const pct = np.durationMs ? (pos / np.durationMs) * 100 : 0;
+    const set = (id: string, v: string) => {
+      const el = $(id);
+      if (el) el.textContent = v;
+    };
+    set('spPos', fmtMs(pos));
+    set('spDur', fmtMs(np.durationMs));
+    const f1 = $('spFill');
+    if (f1) f1.style.width = `${pct}%`;
+    const f2 = $('npFill');
+    if (f2) f2.style.width = `${pct}%`;
+  }
+
+  function renderSpotify(): void {
+    const connected = isSpotifyConnected();
+    $('spSetup')?.classList.toggle('hide', connected);
+    $('spLive')?.classList.toggle('hide', !connected || !np);
+    $('spIdle')?.classList.toggle('hide', !connected || !!np);
+    $('npBar')?.classList.toggle('hide', !connected || !np);
+    document.body.classList.toggle('has-np', connected && !!np);
+
+    const redirect = $('spRedirect');
+    if (redirect) redirect.textContent = spotifyRedirectUri();
+    const cid = $('spClientId') as HTMLInputElement | null;
+    if (cid && !cid.value) cid.value = spotifyClientId();
+
+    if (!np) return;
+    const set = (id: string, v: string) => {
+      const el = $(id);
+      if (el) el.textContent = v;
+    };
+    set('spTitle', np.title);
+    set('spArtist', np.artists);
+    set('spAlbum', np.album);
+    set('spState', np.isPlaying ? 'NOW PLAYING' : 'PAUSED');
+    set('npTitle', np.title);
+    set('npArtist', np.artists);
+    const art = np.art || '';
+    ($('spArt') as HTMLImageElement | null)?.setAttribute('src', art);
+    ($('npArt') as HTMLImageElement | null)?.setAttribute('src', art);
+    const amb = $('spAmbient');
+    if (amb) amb.style.backgroundImage = art ? `url("${art}")` : 'none';
+    const open = $('spOpen') as HTMLAnchorElement | null;
+    if (open) open.href = np.url || 'https://open.spotify.com';
+    const icon = np.isPlaying ? PAUSE_ICON : PLAY_ICON;
+    const b1 = $('spPlay');
+    if (b1) b1.innerHTML = icon;
+    const b2 = $('npPlay');
+    if (b2) b2.innerHTML = icon;
+    $('spotifyCard')?.classList.toggle('is-playing', np.isPlaying);
+    $('npBar')?.classList.toggle('is-playing', np.isPlaying);
+    tickSpotify();
+  }
+
+  async function pollSpotify(): Promise<void> {
+    if (!isSpotifyConnected() || document.hidden) return;
+    const r = await fetchNowPlaying();
+    if (r === 'offline') {
+      if (!isSpotifyConnected()) {
+        np = null;
+        renderSpotify();
+      }
+      return;
+    }
+    np = r;
+    renderSpotify();
+  }
+
+  async function spotifyAction(action: 'play' | 'pause' | 'next' | 'previous'): Promise<void> {
+    const r = await spotifyControl(action);
+    if (r === 'premium') {
+      showToast('Spotify only allows remote play/pause/skip on Premium accounts. Now-playing still works.');
+      return;
+    }
+    if (r === 'nodevice') {
+      showToast('Open Spotify on a device first, then try again.');
+      return;
+    }
+    if (r === 'error') {
+      showToast('Spotify did not respond. Try again in a moment.');
+      return;
+    }
+    if (np && (action === 'play' || action === 'pause')) {
+      np = { ...np, isPlaying: action === 'play', progressMs: npProgress(), fetchedAt: Date.now() };
+      renderSpotify();
+    }
+    window.setTimeout(() => void pollSpotify(), 700);
+  }
+
+  const togglePlay = () => void spotifyAction(np?.isPlaying ? 'pause' : 'play');
+  $('spPlay')?.addEventListener('click', togglePlay);
+  $('npPlay')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePlay();
+  });
+  $('spNext')?.addEventListener('click', () => void spotifyAction('next'));
+  $('spPrev')?.addEventListener('click', () => void spotifyAction('previous'));
+  const npBarEl = $('npBar');
+  npBarEl?.addEventListener('click', () => showPage('music'));
+  npBarEl?.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter') showPage('music');
+  });
+  const doDisconnect = () => {
+    spotifyDisconnect();
+    np = null;
+    renderSpotify();
+    showToast('Spotify disconnected. Tokens removed from this device.');
+  };
+  $('spDisconnect')?.addEventListener('click', doDisconnect);
+  $('spDisconnect2')?.addEventListener('click', doDisconnect);
+  $('spCopyRedirect')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(spotifyRedirectUri());
+      showToast('Redirect URI copied.');
+    } catch {
+      showToast(spotifyRedirectUri());
+    }
+  });
+  $('spConnectBtn')?.addEventListener('click', () => {
+    const id = (($('spClientId') as HTMLInputElement | null)?.value || '').trim();
+    if (!/^[0-9a-f]{32}$/i.test(id)) {
+      showToast('That does not look like a Spotify Client ID (32 letters/numbers).');
+      return;
+    }
+    setSpotifyClientId(id);
+    if (needsLoopbackSwitch()) {
+      // Spotify only redirects back to 127.0.0.1; the login must start there too (same-origin PKCE state).
+      showToast('Reopening at 127.0.0.1 (Spotify requires it). Press CONNECT once more there.');
+      window.setTimeout(() => location.assign(spotifyRedirectUri()), 1400);
+      return;
+    }
+    void spotifyLogin(id);
+  });
+
+  window.setInterval(() => void pollSpotify(), 5000);
+  window.setInterval(tickSpotify, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void pollSpotify();
+  });
+  renderSpotify();
+  if (spotifyLoginResult === 'ok') showToast('Spotify linked.');
+  else if (spotifyLoginResult) showToast(spotifyLoginResult);
+  void pollSpotify();
+  void restoreVault();
+
+  // Liquid glass: the light on each surface follows the cursor
+  if (!reduced) {
+    let glassRaf = 0;
+    document.addEventListener(
+      'pointermove',
+      (ev) => {
+        if (glassRaf) return;
+        glassRaf = requestAnimationFrame(() => {
+          glassRaf = 0;
+          const el = (ev.target as Element | null)?.closest?.('.panel, .topbar, .dossier, .day-tile') as HTMLElement | null;
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          el.style.setProperty('--mx', `${ev.clientX - r.left}px`);
+          el.style.setProperty('--my', `${ev.clientY - r.top}px`);
+        });
+      },
+      { passive: true }
+    );
+  }
 
   // ==================== MISSION LOG & TASKS ====================
   function openTaskModal(): void {
