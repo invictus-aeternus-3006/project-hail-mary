@@ -305,46 +305,26 @@ async function bootstrap(): Promise<void> {
   }
 
   // ==================== GARGANTUA INTRO (PLAYS EVERY LAUNCH) ====================
+  /** The title is revealed by CSS once the black hole has settled. */
   function typeMissionTitle(): void {
-    const target = $('typewriterTitle');
-    if (!target || target.dataset.typed) return;
-    target.dataset.typed = '1';
-    const lines = ['PROJECT', 'HAIL MARY'];
-    const full = lines.join('\n');
-    let i = 0;
-
-    if (reduced) {
-      target.innerHTML = 'PROJECT<br>HAIL MARY';
-      document.querySelector('.type-cursor')?.classList.add('done');
-      return;
-    }
-
-    const tick = () => {
-      i += 1;
-      target.innerHTML = full.slice(0, i).replace(/\n/g, '<br>');
-      if (i < full.length) {
-        window.setTimeout(tick, full[i - 1] === '\n' ? 220 : 65);
-      } else {
-        document.querySelector('.type-cursor')?.classList.add('done');
-      }
-    };
-    window.setTimeout(tick, 180);
+    $('introTitle')?.classList.add('shown');
   }
 
   function updateDDay(): void {
-    const clock = $('dDayClock');
-    if (!clock) return;
     const target = new Date('2026-12-22T09:30:00+05:30').getTime();
-    const diff = target - Date.now();
-    if (diff <= 0) {
-      clock.textContent = 'Today is the day';
-      return;
+    const diff = Math.max(0, target - Date.now());
+    const set = (id: string, v: number) => {
+      const el = $(id);
+      if (el && el.textContent !== pad2(v)) el.textContent = pad2(v);
+    };
+    set('cdD', Math.floor(diff / 86400000));
+    set('cdH', Math.floor((diff % 86400000) / 3600000));
+    set('cdM', Math.floor((diff % 3600000) / 60000));
+    set('cdS', Math.floor((diff % 60000) / 1000));
+    if (diff === 0) {
+      const when = $('cdWhen');
+      if (when) when.textContent = 'Today is the day';
     }
-    const d = Math.floor(diff / 86400000);
-    const h = Math.floor((diff % 86400000) / 3600000);
-    const m = Math.floor((diff % 3600000) / 60000);
-    const s = Math.floor((diff % 60000) / 1000);
-    clock.textContent = `T-${pad2(d)}D : ${pad2(h)}H : ${pad2(m)}M : ${pad2(s)}S`;
   }
 
   function startGargantuaIntro(): void {
@@ -414,8 +394,14 @@ async function bootstrap(): Promise<void> {
     launching = true;
     const btn = $('enterBtn');
     btn?.setAttribute('disabled', 'true');
-
-    enterSpacecraft();
+    if (reduced || !gargantuaCtrl?.plunge) {
+      enterSpacecraft();
+      return;
+    }
+    // the words lift away while the camera falls into the dark, then he is born from it
+    $('intro')?.classList.add('intro-leaving');
+    gargantuaCtrl.plunge();
+    window.setTimeout(enterSpacecraft, 820);
   }
 
   $('enterBtn')?.addEventListener('click', launchMission);

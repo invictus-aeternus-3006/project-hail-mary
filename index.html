@@ -16,23 +16,25 @@
   <div class="intro-vignette" aria-hidden="true"></div>
 
   <div class="intro-copy">
-    <div class="mission-clock" id="missionClock">
-      <strong id="dDayClock">CALCULATING…</strong>
-      <small>22 DECEMBER 2026 · 09:30 AM IST</small>
+    <div class="intro-count" id="missionClock" aria-live="off">
+      <div class="intro-count-row">
+        <span><b id="cdD">00</b><i>days</i></span>
+        <span><b id="cdH">00</b><i>hours</i></span>
+        <span><b id="cdM">00</b><i>minutes</i></span>
+        <span><b id="cdS">00</b><i>seconds</i></span>
+      </div>
+      <small id="cdWhen">Twenty-second of December · half past nine</small>
     </div>
-    <h1 id="introTitle" aria-label="PROJECT HAIL MARY"><span id="typewriterTitle"></span><i class="type-cursor"></i></h1>
+    <h1 id="introTitle" aria-label="Project Hail Mary"><span class="it-1">Project</span><span class="it-2">Hail Mary</span></h1>
     <p class="intro-motto" id="introMotto">
       A final chance against impossible odds.<br>
-      <b>We go anyway — for everyone waiting at home.</b>
+      <b>We go anyway, for everyone waiting at home.</b>
     </p>
-    <button class="launch-control" id="enterBtn" type="button" aria-label="Launch Project Hail Mary">
-      <span class="launch-indicator" aria-hidden="true"></span>
-      <span class="launch-core">
-        <small>FLIGHT DECK // AUTHORISE</small>
-        <strong>LAUNCH MISSION</strong>
-      </span>
-      <span class="launch-arrow" aria-hidden="true">↗</span>
+    <button class="intro-enter" id="enterBtn" type="button" aria-label="Enter Project Hail Mary">
+      <span class="intro-enter-ring" aria-hidden="true"></span>
+      <span class="intro-enter-word">Enter</span>
     </button>
+    <button class="intro-install hide" id="introInstall" type="button">Install on this device</button>
   </div>
 
 

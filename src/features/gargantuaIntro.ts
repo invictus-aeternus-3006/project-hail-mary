@@ -32,6 +32,9 @@ uniform float u_approach;  // 0 -> 1 : camera push-in
 uniform float u_reduced;   // 1 if reduced motion
 uniform float u_bg;        // 1 when used as the dim in-app backdrop
 uniform vec2 u_bgOff;      // where the hole sits in backdrop mode (x in widths, y in heights from centre)
+uniform float u_ring;      // 0 -> 1 : the photon ring draws itself (first act of the entrance)
+uniform float u_sweep;     // 0 -> 1 : the disc ignites in a sweep around the hole
+uniform float u_plunge;    // 0 -> 1 : on entering, the camera falls toward the hole
 
 /*
  * Schwarzschild black hole, geometric units with Rs = 1.
@@ -129,9 +132,10 @@ void main() {
   float t = u_time;
 
   // ---------------- Camera ----------------
-  float dist = mix(mix(46.0, 21.5, u_approach), 72.0, u_bg);
-  float elev = mix(0.05, 0.135, u_approach) + sin(t * 0.07) * 0.006 * motion;
-  float azim = -0.55 + t * 0.006 * motion;
+  float dist = mix(mix(52.0, 23.0, u_approach), 72.0, u_bg);
+  dist = mix(dist, 9.0, u_plunge * u_plunge);
+  float elev = mix(0.32, 0.115, u_approach) + sin(t * 0.07) * 0.006 * motion;
+  float azim = -0.55 - 0.65 * (1.0 - u_approach) + t * 0.006 * motion;
   vec3 ro = dist * vec3(cos(elev) * sin(azim), sin(elev), cos(elev) * cos(azim));
   vec3 target = vec3(0.0, 0.9, 0.0);
   vec3 fw = normalize(target - ro);
@@ -154,12 +158,14 @@ void main() {
   float trans = 1.0;
   bool captured = false;
 
+  float minR = 1e5;
   float ignite = smoothstep(0.18, 1.0, u_reveal);
   float igniteR = mix(DISC_IN - 1.0, DISC_OUT + 2.0, ignite);
   vec3 discCol = vec3(0.0);
 
   for (int i = 0; i < 260; i++) {
     float r = length(p);
+    minR = min(minR, r);
     float dt = clamp(0.085 * (r - 0.9), 0.025, 2.5);
     vec3 a = -1.5 * h2 * p / pow(r, 5.0);
     vec3 pn = p + v * dt + 0.5 * a * dt * dt;
@@ -168,7 +174,7 @@ void main() {
     // Volumetric haze hugging the disc plane (soft glow without a bloom pass)
     float rxz = length(pn.xz);
     float haze = exp(-abs(pn.y) * 3.0) * smoothstep(DISC_OUT + 4.0, DISC_IN, rxz) * smoothstep(1.2, DISC_IN, rxz);
-    col += trans * vec3(1.0, 0.55, 0.22) * haze * dt * 0.006 * ignite;
+    col += trans * vec3(1.0, 0.55, 0.22) * haze * dt * 0.0042 * ignite;
 
     // Disc crossing
     if (p.y * pn.y < 0.0) {
@@ -205,6 +211,10 @@ void main() {
         float I = prof * pow(g, 3.0) * dens;
 
         float gate = 1.0 - smoothstep(igniteR - 2.5, igniteR, rc);
+        // the fire races round the hole: ignition sweeps through angle, inner rings first
+        float around = fract((atan(c.z, c.x) + 3.14159265) / 6.2831853 + 0.25);
+        float sweepAt = u_sweep * 1.35 - (rc - DISC_IN) / (DISC_OUT - DISC_IN) * 0.35;
+        gate *= smoothstep(around - 0.06, around + 0.02, sweepAt);
         float alpha = clamp(dens * prof * 0.75, 0.0, 0.9) * gate;
         vec3 e = blackbody(T) * I * 2.4 * gate;
         col += trans * e * alpha;
@@ -223,16 +233,27 @@ void main() {
     float starsIn = smoothstep(0.0, 0.35, u_reveal);
     col += trans * sky(normalize(v)) * starsIn;
   }
+  // The photon ring: light that skimmed the photon sphere, a hairline of pale gold.
+  // It draws itself first, sweeping round, before the disc catches fire.
+  {
+    float ringAngle = fract((atan(uv.y, uv.x) + 3.14159265) / 6.2831853 + 0.75);
+    float drawn = smoothstep(ringAngle - 0.16, ringAngle + 0.02, u_ring * 1.18);
+    float thin = exp(-pow((minR - 1.52) * 9.0, 2.0)) + 0.35 * exp(-pow((minR - 1.6) * 3.2, 2.0));
+    if (!captured) col += vec3(1.0, 0.82, 0.55) * thin * drawn * 0.9 * (1.0 - 0.55 * ignite);
+  }
 
   // ---------------- Film response ----------------
-  col *= 1.05;
+  col *= 0.82;
   // ACES (Narkowicz)
   col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
   col = pow(col, vec3(1.0 / 2.2));
   // Lens vignette + darkness-to-reveal fade
-  float vig = smoothstep(1.25, 0.35, length(uv * vec2(0.85, 1.0)));
-  col *= mix(0.55, 1.0, vig);
-  col *= smoothstep(0.0, 0.12, u_reveal);
+  float vig = smoothstep(1.15, 0.25, length(uv * vec2(0.85, 1.0)));
+  col *= mix(0.22, 1.0, vig);
+  // deeper blacks: a gentle toe
+  col = max(col - 0.012, 0.0) * 1.012;
+  col *= smoothstep(0.0, 0.12, max(u_reveal, u_ring));
+  col *= 1.0 - smoothstep(0.55, 1.0, u_plunge);
   // Backdrop: dimmer and cooler so UI text always wins
   col = mix(col, col * vec3(0.5, 0.48, 0.5), u_bg);
   // Dither / grain
@@ -245,6 +266,8 @@ void main() {
 export interface GargantuaController {
   destroy: () => void;
   setSettled: () => void;
+  /** On entering: the camera falls toward the hole and the view sinks to black (~0.9 s). */
+  plunge?: () => void;
 }
 
 function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
@@ -277,7 +300,7 @@ export function mountGargantuaIntro(
   // 0.5 -> 3.8s: accretion disc & lensed arcs emerge
   // 0.8 -> 5.2s: camera approaches Gargantua
   // 5.0s: sequence settles, UI branding & launch controls fade in
-  const SETTLE_TIME_SEC = reducedMotion ? 0.1 : 4.8;
+  const SETTLE_TIME_SEC = reducedMotion ? 0.1 : 5.2;
 
   const gl = canvas.getContext('webgl', {
     alpha: false,
@@ -324,11 +347,17 @@ export function mountGargantuaIntro(
   const uBg = gl.getUniformLocation(program, 'u_bg');
   const uBgOff = gl.getUniformLocation(program, 'u_bgOff');
   const bgOff = options.offset ?? [0.42, 0.2];
+  const uRing = gl.getUniformLocation(program, 'u_ring');
+  const uSweep = gl.getUniformLocation(program, 'u_sweep');
+  const uPlunge = gl.getUniformLocation(program, 'u_plunge');
+  let plungeStart = 0;
 
   // Ray tracing is per-pixel expensive: render below native resolution and let
   // CSS upscale (the image is soft by nature). Scale adapts to frame time.
   let renderScale = background ? 0.8 : Math.min(window.devicePixelRatio || 1, 1.5) * 0.72;
   const maxScale = background ? 1.0 : 1.1;
+  // never so low that the disc turns to steps; below this the frame rate gives instead
+  const minScale = background ? 0.35 : 0.55;
   let lastDraw = 0;
   let slowFrames = 0;
   let fastFrames = 0;
@@ -361,8 +390,8 @@ export function mountGargantuaIntro(
       const ft = now - lastFrame;
       if (ft > 26) slowFrames++;
       else if (ft < 15) fastFrames++;
-      if (slowFrames > 20 && renderScale > 0.35) {
-        renderScale *= 0.82;
+      if (slowFrames > 20 && renderScale > minScale) {
+        renderScale = Math.max(minScale, renderScale * 0.85);
         slowFrames = 0;
         fastFrames = 0;
         resize();
@@ -377,16 +406,25 @@ export function mountGargantuaIntro(
 
     let reveal = 1.0;
     let approach = 1.0;
+    let ring = 1.0;
+    let sweep = 1.0;
+    const ease = (x: number) => {
+      const c = Math.min(1, Math.max(0, x));
+      return c * c * (3 - 2 * c);
+    };
 
     if (!reducedMotion && !background) {
-      // Smooth ease-out reveal from 0.25s to 3.8s
-      const rT = Math.min(1, Math.max(0, (elapsed - 0.3) / 4.2));
-      reveal = rT * rT * (3 - 2 * rT);
-
-      // Smooth camera approach from 0.6s to 5.0s
-      const aT = Math.min(1, Math.max(0, (elapsed - 0.4) / 6.2));
+      // The entrance, in three acts:
+      // 0.4-2.0s  stars, then a hairline ring of light draws itself round the dark
+      // 1.6-4.6s  the disc catches fire, sweeping round the hole, inner rings first
+      // 0.3-6.8s  the camera glides down and round, closing in
+      ring = ease((elapsed - 0.6) / 1.6);
+      reveal = ease((elapsed - 1.5) / 3.4);
+      sweep = ease((elapsed - 1.6) / 3.0);
+      const aT = Math.min(1, Math.max(0, (elapsed - 0.3) / 6.5));
       approach = 1 - Math.pow(1 - aT, 3);
     }
+    const plunge = plungeStart ? Math.min(1, (now - plungeStart) / 900) : 0;
 
     if (!background && !settledNotified && elapsed >= SETTLE_TIME_SEC) {
       settledNotified = true;
@@ -400,10 +438,13 @@ export function mountGargantuaIntro(
     gl.uniform1f(uReduced, reducedMotion ? 1.0 : 0.0);
     gl.uniform1f(uBg, background ? 1.0 : 0.0);
     gl.uniform2f(uBgOff, bgOff[0], bgOff[1]);
+    gl.uniform1f(uRing, ring);
+    gl.uniform1f(uSweep, sweep);
+    gl.uniform1f(uPlunge, plunge * plunge * (3 - 2 * plunge));
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    if (!reducedMotion) {
+    if (!reducedMotion || plungeStart) {
       rafId = requestAnimationFrame(renderFrame);
     }
   };
@@ -411,6 +452,12 @@ export function mountGargantuaIntro(
   rafId = requestAnimationFrame(renderFrame);
 
   return {
+    plunge: () => {
+      if (plungeStart || reducedMotion) return;
+      plungeStart = performance.now();
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(renderFrame);
+    },
     setSettled: () => {
       if (!settledNotified) {
         settledNotified = true;
